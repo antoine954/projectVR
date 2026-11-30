@@ -16,18 +16,21 @@ public class TrackMesh
 
     readonly List<Vector3> verts = new List<Vector3>();
     readonly List<Vector2> uvs = new List<Vector2>();
-    readonly List<int> tris = new List<int>();
+    readonly List<List<int>> subTris = new List<List<int>> { new List<int>() };
+    List<int> tris; // triangles of the submesh being written (each submesh can have its own material)
 
     static readonly Vector2[] OutDir = { new Vector2(0, -1), new Vector2(1, 0), new Vector2(0, 1), new Vector2(-1, 0) };
 
-    public void AddSweep(IList<Frame> f, float x0, float x1, float y0, float y1)
+    public void AddSweep(IList<Frame> f, float x0, float x1, float y0, float y1, int submesh = 0)
     {
-        AddSweep(f, i => new Vector4(x0, x1, y0, y1));
+        AddSweep(f, i => new Vector4(x0, x1, y0, y1), submesh);
     }
 
     // rect(i) returns (x0, x1, y0, y1) of the cross-section at frame i, along that frame's right and up axes.
-    public void AddSweep(IList<Frame> f, Func<int, Vector4> rect)
+    public void AddSweep(IList<Frame> f, Func<int, Vector4> rect, int submesh = 0)
     {
+        while (subTris.Count <= submesh) subTris.Add(new List<int>());
+        tris = subTris[submesh];
         int n = f.Count;
         var dist = new float[n];
         for (int i = 1; i < n; i++) dist[i] = dist[i - 1] + Vector3.Distance(f[i].pos, f[i - 1].pos);
@@ -58,7 +61,8 @@ public class TrackMesh
         if (verts.Count > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
         mesh.SetVertices(verts);
         mesh.SetUVs(0, uvs);
-        mesh.SetTriangles(tris, 0);
+        mesh.subMeshCount = subTris.Count;
+        for (int s = 0; s < subTris.Count; s++) mesh.SetTriangles(subTris[s], s);
         mesh.RecalculateNormals();
         mesh.RecalculateBounds();
         return mesh;

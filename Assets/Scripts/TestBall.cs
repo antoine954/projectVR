@@ -30,6 +30,12 @@ public class TestBall : MonoBehaviour
     void Awake()
     {
         rb = GetComponent<Rigidbody>();
+
+        // Unity limits how fast a body can spin (50 radians per second by default, about 8 turns per second).
+        // For our 0.22 m ball that caps rolling at about 5.5 m/s, so faster balls skid instead of roll
+        // and hop randomly on curves. 300 allows proper rolling up to about 33 m/s.
+        rb.maxAngularVelocity = 300f;
+
         startPos = transform.position;
         startRot = transform.rotation;
         rb.isKinematic = true; // held still until the throw

@@ -9,6 +9,7 @@ using UnityEngine;
 // Menu  Bowling > Build Track Pieces
 // Menu  Bowling > Build Level 2 Scene
 // Menu  Bowling > Build Level 3 Scene
+// Menu  Bowling > Build Level 5 Scene
 public static class TrackBuilder
 {
     const string TrackFolder = "Assets/Prefabs/Track";
@@ -43,6 +44,8 @@ public static class TrackBuilder
         BuildRamp(1f, false);
         BuildRamp(1.5f, true);
         BuildRamp(1.5f, false);
+        BuildLoopPrefab("Loop_Rising", LoopShape.Part.Rising);
+        BuildLoopPrefab("Loop_Falling", LoopShape.Part.Falling);
 
         AssetDatabase.SaveAssets();
         AssetDatabase.Refresh();
@@ -120,6 +123,28 @@ public static class TrackBuilder
 
         PrefabUtility.SaveAsPrefabAsset(root, TrackFolder + "/" + name + ".prefab");
         UnityEngine.Object.DestroyImmediate(root);
+    }
+
+    // Loop halves are live shapes. The prefab only stores the settings, the mesh is rebuilt
+    // whenever an instance is loaded. An existing prefab is left alone so your edits to it are kept.
+    static void BuildLoopPrefab(string name, LoopShape.Part part)
+    {
+        string path = TrackFolder + "/" + name + ".prefab";
+        if (AssetDatabase.LoadAssetAtPath<GameObject>(path) != null) return;
+
+        var go = new GameObject(name);
+        go.AddComponent<MeshFilter>();
+        go.AddComponent<MeshRenderer>().sharedMaterial = LoadTrackMaterial();
+        go.AddComponent<MeshCollider>();
+        var loop = go.AddComponent<LoopShape>();
+        loop.part = part;
+
+        // The generated mesh is temporary, so do not store it in the prefab
+        go.GetComponent<MeshFilter>().sharedMesh = null;
+        go.GetComponent<MeshCollider>().sharedMesh = null;
+
+        PrefabUtility.SaveAsPrefabAsset(go, path);
+        UnityEngine.Object.DestroyImmediate(go);
     }
 
     static Mesh SweepMesh(List<TrackMesh.Frame> frames, float x0, float x1, float y0, float y1)
@@ -255,6 +280,38 @@ public static class TrackBuilder
         Finish(path);
     }
 
+    // Level 5, The Big Loop. Straight, full-width vertical loop, straight, pins.
+    // The loop exit is shifted to the right of the entry (Side Offset), so the second half and the pins are shifted too.
+    [MenuItem("Bowling/Build Level 5 Scene")]
+    public static void BuildLevel5()
+    {
+        string path = "Assets/Scenes/Level5.unity";
+        if (!PrepareNewScene(path)) return;
+
+        Material mat = LoadTrackMaterial();
+        var track = new GameObject("Track").transform;
+
+        // Two separate prefabs. Rising = 3 m approach and the climb. Falling = landing side and 4 m after it.
+        // Each half is one continuous surface, so there are no joints for the ball to bump on.
+        var rising = PlaceLoopHalf("Loop_Rising", track, Vector3.zero);
+        rising.leadIn = 3f;
+        rising.Rebuild();
+        PrefabUtility.RecordPrefabInstancePropertyModifications(rising);
+
+        var falling = PlaceLoopHalf("Loop_Falling", track, new Vector3(rising.sideOffset, 0f, rising.leadIn));
+        falling.leadIn = rising.leadIn;
+        falling.leadOut = 4f;
+        falling.fallingWidth = 1.5f;   // values tuned in the editor on 2026-11-30
+        falling.topFlatness = 0.31f;
+        falling.Rebuild();
+        PrefabUtility.RecordPrefabInstancePropertyModifications(falling);
+
+        // Then the pins
+        Vector3 pos = falling.transform.TransformPoint(falling.ExitLocal);
+        AddDeckBallAndCamera(track, pos, 0f, 0f, 8f);
+        Finish(path);
+    }
+
     // ------------------------------------------------------------------ helpers
 
     static bool PrepareNewScene(string scenePath)
@@ -322,6 +379,14 @@ public static class TrackBuilder
             cam.transform.SetPositionAndRotation(new Vector3(0f, 1.8f, -1.5f), Quaternion.Euler(12f, 0f, 0f));
             if (cam.GetComponent<FlyCamera>() == null) cam.AddComponent<FlyCamera>();
         }
+    }
+
+    static LoopShape PlaceLoopHalf(string prefabName, Transform parent, Vector3 position)
+    {
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(TrackFolder + "/" + prefabName + ".prefab");
+        var inst = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
+        inst.transform.position = position;
+        return inst.GetComponent<LoopShape>();
     }
 
     static void PlacePiece(string prefabPath, Transform parent, ref Vector3 pos, ref Quaternion rot)
