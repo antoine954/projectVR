@@ -5,6 +5,7 @@ public class FlyCamera : MonoBehaviour
 {
     public float speed = 3f;
     public float lookSensitivity = 0.1f;
+    public float scrollLookSensitivity = 0.5f; // trackpad two-finger swipe
 
     float yaw;
     float pitch;
@@ -22,15 +23,32 @@ public class FlyCamera : MonoBehaviour
         var kb = Keyboard.current;
         if (mouse == null || kb == null) return;
 
-        if (mouse.middleButton.isPressed)
+        // In the Editor, ignore input meant for other windows (e.g. editing Speed in the
+        // Inspector with the arrow keys or scrolling the Inspector with the trackpad).
+        bool keysForGame = true, pointerForGame = true;
+#if UNITY_EDITOR
+        keysForGame    = IsGameView(UnityEditor.EditorWindow.focusedWindow);
+        pointerForGame = IsGameView(UnityEditor.EditorWindow.mouseOverWindow);
+#endif
+
+        // Look: middle-mouse drag, right-click drag (two-finger click on a trackpad),
+        // or two-finger swipe (scroll).
+        Vector2 look = Vector2.zero;
+        if (pointerForGame)
         {
-            Vector2 delta = mouse.delta.ReadValue();
-            yaw += delta.x * lookSensitivity;
-            pitch -= delta.y * lookSensitivity;
-            pitch = Mathf.Clamp(pitch, -85f, 85f);
+            if (mouse.middleButton.isPressed || mouse.rightButton.isPressed)
+                look += mouse.delta.ReadValue();
+            look += mouse.scroll.ReadValue() * scrollLookSensitivity;
         }
 
+        // (Arrow keys are not used here: TestBall uses them to aim and set the speed.)
+        yaw   += look.x * lookSensitivity;
+        pitch -= look.y * lookSensitivity;
+        pitch = Mathf.Clamp(pitch, -85f, 85f);
+
         transform.rotation = Quaternion.Euler(pitch, yaw, 0f);
+
+        if (!keysForGame) return;
 
         Vector3 move = Vector3.zero;
         if (kb.wKey.isPressed) move += Vector3.forward;
@@ -42,4 +60,11 @@ public class FlyCamera : MonoBehaviour
 
         transform.position += move.normalized * speed * Time.deltaTime;
     }
+
+#if UNITY_EDITOR
+    static bool IsGameView(UnityEditor.EditorWindow w)
+    {
+        return w != null && w.GetType().Name == "GameView";
+    }
+#endif
 }
