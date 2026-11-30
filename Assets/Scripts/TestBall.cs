@@ -6,7 +6,7 @@ using UnityEngine.InputSystem;
 //   J / L                 turn the throw angle left / right
 //   Up / Down arrows      change the speed
 //   Enter                 throw
-//   R                     reset ball and pins
+//   R                     new game (ball and pins reset, score cleared)
 public class TestBall : MonoBehaviour
 {
     public PinRack rack;
@@ -69,8 +69,13 @@ public class TestBall : MonoBehaviour
         transform.position = startPos + Vector3.right * offset;
     }
 
+    void OnEnable() => GameEvents.OnBallReturn += ResetBall;
+    void OnDisable() => GameEvents.OnBallReturn -= ResetBall;
+
     void Launch()
     {
+        var game = BowlingGame.Instance;
+        if (game != null && !game.CanThrow) return;
         launched = true;
         rb.isKinematic = false;
         rb.linearVelocity = AimDirection * speed + Vector3.right * sidewaysSpeed;
@@ -78,7 +83,17 @@ public class TestBall : MonoBehaviour
         rack.GetComponent<PinSettleDetector>().StartWatching();
     }
 
+    // R: new game (or just re-rack if there is no BowlingGame).
     void ResetAll()
+    {
+        var game = BowlingGame.Instance;
+        if (game != null) { game.NewGame(); return; }
+        ResetBall();
+        rack.SpawnPins();
+    }
+
+    // Brings the ball back to the start for the next roll (pins untouched).
+    public void ResetBall()
     {
         if (!rb.isKinematic)
         {
@@ -89,7 +104,6 @@ public class TestBall : MonoBehaviour
         launched = false;
         transform.rotation = startRot;
         PlaceAtStart();
-        rack.SpawnPins();
     }
 
     void CreateAimLine()
@@ -120,6 +134,6 @@ public class TestBall : MonoBehaviour
         GUI.Label(new Rect(10, 10, 900, 30),
             $"Position {offset:+0.00;-0.00} m    Angle {aimAngle:+0;-0} deg    Speed {speed:0.0} m/s", style);
         GUI.Label(new Rect(10, 35, 900, 30),
-            "Arrows Left/Right move    J / L angle    Arrows Up/Down speed    Enter throw    R reset", style);
+            "Arrows Left/Right move    J / L angle    Arrows Up/Down speed    Enter throw    R new game", style);
     }
 }
