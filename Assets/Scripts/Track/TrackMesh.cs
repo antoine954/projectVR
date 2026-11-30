@@ -55,6 +55,77 @@ public class TrackMesh
         AddCap(f[n - 1], rect(n - 1), f[n - 1].fwd);
     }
 
+    // Sweeps a curved, thick strip (for example a U-shaped channel) along the frames.
+    // top(i) = the surface points the ball rolls on at frame i, bottom(i) = the same points on the
+    // underside. Both must have the same number of points at every frame. inside(i) = a point on the
+    // ball's side of the surface, used to make the surfaces face the right way.
+    // The rolling surface shares its vertices everywhere, so it is perfectly smooth (no hidden edges).
+    public void AddProfileSweep(IList<Frame> f, Func<int, Vector2[]> top, Func<int, Vector2[]> bottom,
+                                Func<int, Vector2> inside, int submesh = 0)
+    {
+        while (subTris.Count <= submesh) subTris.Add(new List<int>());
+        tris = subTris[submesh];
+        int n = f.Count;
+        var T = new Vector3[n][];
+        var B = new Vector3[n][];
+        var I = new Vector3[n];
+        int m = top(0).Length;
+        for (int i = 0; i < n; i++)
+        {
+            var tp = top(i); var bp = bottom(i);
+            T[i] = new Vector3[m]; B[i] = new Vector3[m];
+            for (int j = 0; j < m; j++) { T[i][j] = P(f[i], tp[j]); B[i][j] = P(f[i], bp[j]); }
+            I[i] = P(f[i], inside(i));
+        }
+
+        var dist = new float[n];
+        for (int i = 1; i < n; i++) dist[i] = dist[i - 1] + Vector3.Distance(f[i].pos, f[i - 1].pos);
+
+        // Rolling surface and underside: one grid each
+        for (int pass = 0; pass < 2; pass++)
+        {
+            var G = pass == 0 ? T : B;
+            int first = verts.Count;
+            for (int i = 0; i < n; i++)
+                for (int j = 0; j < m; j++) { verts.Add(G[i][j]); uvs.Add(new Vector2((float)j / (m - 1), dist[i])); }
+            for (int i = 0; i < n - 1; i++)
+                for (int j = 0; j < m - 1; j++)
+                {
+                    int a = first + i * m + j;
+                    Vector3 mid = (G[i][j] + G[i + 1][j + 1]) * 0.5f;
+                    Vector3 toInside = I[i] - mid;
+                    AddQuad(a, a + 1, a + m + 1, a + m, pass == 0 ? toInside : -toInside);
+                }
+        }
+
+        // The two long edges (lips) of the strip
+        for (int side = 0; side < 2; side++)
+        {
+            int j = side == 0 ? 0 : m - 1, jn = side == 0 ? 1 : m - 2;
+            int first = verts.Count;
+            for (int i = 0; i < n; i++) { verts.Add(T[i][j]); uvs.Add(new Vector2(0, dist[i])); verts.Add(B[i][j]); uvs.Add(new Vector2(1, dist[i])); }
+            for (int i = 0; i < n - 1; i++)
+            {
+                int a = first + 2 * i;
+                AddQuad(a, a + 1, a + 3, a + 2, T[i][j] - T[i][jn]);
+            }
+        }
+
+        // End caps
+        for (int end = 0; end < 2; end++)
+        {
+            int i = end == 0 ? 0 : n - 1;
+            Vector3 outward = end == 0 ? -f[i].fwd : f[i].fwd;
+            int first = verts.Count;
+            for (int j = 0; j < m; j++) { verts.Add(T[i][j]); uvs.Add(new Vector2(j, 0)); verts.Add(B[i][j]); uvs.Add(new Vector2(j, 1)); }
+            for (int j = 0; j < m - 1; j++)
+            {
+                int a = first + 2 * j;
+                AddQuad(a, a + 2, a + 3, a + 1, outward);
+            }
+        }
+    }
+
     public Mesh ToMesh(string name)
     {
         var mesh = new Mesh { name = name };

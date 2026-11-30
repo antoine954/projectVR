@@ -1,10 +1,18 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 
+// Free camera for testing in the Game view.
+//   Middle mouse + move    look around
+//   W / S                  move forward / back in the direction you face, staying level
+//   A / D                  move left / right relative to the direction you face, staying level
+//   Space / Left Shift     move straight up / down
+//   Hold Left Ctrl         move 3 times faster
+//   Mouse wheel            change the move speed
 public class FlyCamera : MonoBehaviour
 {
     public float speed = 3f;
     public float lookSensitivity = 0.1f;
+    public float fastMultiplier = 3f;
 
     float yaw;
     float pitch;
@@ -32,14 +40,23 @@ public class FlyCamera : MonoBehaviour
 
         transform.rotation = Quaternion.Euler(pitch, yaw, 0f);
 
+        // Mouse wheel changes the move speed
+        float scroll = mouse.scroll.ReadValue().y;
+        if (Mathf.Abs(scroll) > 0.01f) speed = Mathf.Clamp(speed * (scroll > 0f ? 1.2f : 1f / 1.2f), 0.5f, 30f);
+
+        // WASD follows the direction you face, but stays level (no height change).
+        // Height only changes with Space and Left Shift.
+        Vector3 flatForward = Quaternion.Euler(0f, yaw, 0f) * Vector3.forward;
+        Vector3 flatRight = Quaternion.Euler(0f, yaw, 0f) * Vector3.right;
         Vector3 move = Vector3.zero;
-        if (kb.wKey.isPressed) move += Vector3.forward;
-        if (kb.sKey.isPressed) move -= Vector3.forward;
-        if (kb.dKey.isPressed) move += Vector3.right;
-        if (kb.aKey.isPressed) move -= Vector3.right;
+        if (kb.wKey.isPressed) move += flatForward;
+        if (kb.sKey.isPressed) move -= flatForward;
+        if (kb.dKey.isPressed) move += flatRight;
+        if (kb.aKey.isPressed) move -= flatRight;
         if (kb.spaceKey.isPressed) move += Vector3.up;
         if (kb.leftShiftKey.isPressed) move -= Vector3.up;
 
-        transform.position += move.normalized * speed * Time.deltaTime;
+        float s = speed * (kb.leftCtrlKey.isPressed ? fastMultiplier : 1f);
+        transform.position += move.normalized * s * Time.deltaTime;
     }
 }

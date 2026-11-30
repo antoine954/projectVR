@@ -9,7 +9,13 @@ using UnityEngine;
 // Menu  Bowling > Build Track Pieces
 // Menu  Bowling > Build Level 2 Scene
 // Menu  Bowling > Build Level 3 Scene
+// Menu  Bowling > Build Level 4 Scene
 // Menu  Bowling > Build Level 5 Scene
+// Menu  Bowling > Build Level 6 Scene
+// Menu  Bowling > Build Level 7 Scene
+// Menu  Bowling > Build Level 8 Scene
+// Menu  Bowling > Build Level 9 Scene
+// Menu  Bowling > Build Level 10 Scene
 public static class TrackBuilder
 {
     const string TrackFolder = "Assets/Prefabs/Track";
@@ -210,13 +216,23 @@ public static class TrackBuilder
         string path = "Assets/Scenes/Level2.unity";
         if (!PrepareNewScene(path)) return;
 
+        // The whole track up to the pins is ONE continuous surface (no joints for the ball to hit).
+        // Flat 2, ramp up 1.5 m over 4, flat 2, ramp down 1.5 m over 4, flat 2, then the pin deck.
+        // The last flat runs DeckOverlap onto the deck, which sits 1 mm lower (see AddDeckBallAndCamera).
         var track = new GameObject("Track").transform;
-        Vector3 pos = Vector3.zero;
-        Quaternion rot = Quaternion.identity;
-        foreach (var p in new[] { "Straight_2m", "Ramp_Up_1.5m", "Straight_2m", "Ramp_Down_1.5m", "Straight_2m" })
-            PlacePiece(TrackFolder + "/" + p + ".prefab", track, ref pos, ref rot);
+        var path2 = AddShape<TrackPath>("TrackPath", track, Vector3.zero, LoadTrackMaterial());
+        path2.sections = new List<TrackPath.Section>
+        {
+            new TrackPath.Section(2f, 0f),
+            new TrackPath.Section(4f, 1.5f),
+            new TrackPath.Section(2f, 0f),
+            new TrackPath.Section(4f, -1.5f),
+            new TrackPath.Section(2f + DeckOverlap, 0f),
+        };
+        path2.Rebuild();
 
-        AddDeckBallAndCamera(track, pos, 0f, 0f, 7f);
+        Vector3 deckStart = path2.transform.TransformPoint(path2.EndLocal) - new Vector3(0f, 0f, DeckOverlap);
+        AddDeckBallAndCamera(track, deckStart, 0f, 0f, 7f);
         Finish(path);
     }
 
@@ -230,7 +246,24 @@ public static class TrackBuilder
 
         Material mat = LoadTrackMaterial();
         var track = new GameObject("Track").transform;
+        var landing = BuildBankedJump(track, mat);
 
+        // Pit floor far below, so lost balls stop somewhere
+        var pit = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        pit.name = "Pit";
+        pit.transform.SetParent(track, false);
+        pit.transform.position = new Vector3(0f, -3f, 9f);
+        pit.transform.localScale = new Vector3(8f, 0.2f, 14f);
+
+        Vector3 deckStart = landing.transform.position + new Vector3(0f, landing.Rise, landing.length);
+        AddDeckBallAndCamera(track, deckStart, -0.35f, 10f, 8f);
+        Finish(path);
+    }
+
+    // Shared by Level 3 and Level 10: approach, kicker, right and left banked walls, landing ramp.
+    // Returns the landing ramp. Its end is at lane width, in the middle of the lane.
+    static RampShape BuildBankedJump(Transform track, Material mat)
+    {
         // 1. Approach, 2 m flat
         Vector3 pos = Vector3.zero;
         Quaternion rot = Quaternion.identity;
@@ -267,16 +300,134 @@ public static class TrackBuilder
         landing.startWidth = 2.4f;
         landing.endWidth = 1.05f;
         landing.Rebuild();
+        return landing;
+    }
 
-        // 6. Pit floor far below, so lost balls stop somewhere
+    // Level 10, Grand Finale. Everything in one run:
+    //   kicker jump straight over a gap onto a landing ramp  -> too slow falls in the gap
+    //   straight                                            -> keeps the speed for the loop
+    //   open-top loop (Level 5)                             -> full commitment
+    //   gate lane (Level 6)                                 -> timing and aim
+    // Each piece overlaps the previous one and sits 1 mm lower, so the ball rolls off edges.
+    [MenuItem("Bowling/Build Level 10 Scene")]
+    public static void BuildLevel10()
+    {
+        string path = "Assets/Scenes/Level10.unity";
+        if (!PrepareNewScene(path)) return;
+
+        Material mat = LoadTrackMaterial();
+        var track = new GameObject("Track").transform;
+
+        // 1. Approach 2 m, then the same kicker as Level 3 (2.5 m, curves up to a 20 degree lip)
+        Vector3 pos = Vector3.zero;
+        Quaternion rot = Quaternion.identity;
+        PlacePiece(TrackFolder + "/Straight_2m.prefab", track, ref pos, ref rot);
+
+        var kicker = AddShape<RampShape>("Kicker", track, new Vector3(0f, 0f, 2f), mat);
+        kicker.length = 2.5f;
+        kicker.startAngle = 0f;
+        kicker.endAngle = 20f;
+        kicker.Rebuild();
+        float lipZ = kicker.transform.position.z + kicker.length;
+
+        // 2. The gap, then the landing ramp exactly where Level 3 has it (7 m after the lip),
+        //    wide at the top, narrows to lane width.
+        var landing = AddShape<RampShape>("LandingRamp", track, new Vector3(0f, -0.25f, lipZ + 7f), mat);
+        landing.length = 3f;
+        landing.startAngle = -20f;
+        landing.endAngle = 0f;
+        landing.startWidth = 2.4f;
+        landing.endWidth = 1.05f;
+        landing.Rebuild();
+        Vector3 p = landing.transform.position + new Vector3(0f, landing.Rise, landing.length);
+
+        // 3. Straight path to the loop (5 m flat)
+        var straight = AddShape<TrackPath>("Straight", track, p + new Vector3(0f, -0.001f, -DeckOverlap), mat);
+        straight.sections = new List<TrackPath.Section> { new TrackPath.Section(5f + DeckOverlap, 0f) };
+        straight.Rebuild();
+        p = straight.transform.TransformPoint(straight.EndLocal);
+
+        // 4. The open-top loop, two halves
+        var rising = PlaceLoopHalf("Loop_Rising", track, p + new Vector3(0f, -0.001f, -DeckOverlap));
+        rising.leadIn = 1f + DeckOverlap;
+        rising.Rebuild();
+        PrefabUtility.RecordPrefabInstancePropertyModifications(rising);
+
+        var falling = PlaceLoopHalf("Loop_Falling", track, rising.transform.position + new Vector3(rising.sideOffset, 0f, rising.leadIn));
+        falling.leadIn = rising.leadIn;
+        falling.leadOut = 2f;
+        falling.fallingWidth = 1.5f;
+        falling.topFlatness = 0.31f;
+        falling.Rebuild();
+        PrefabUtility.RecordPrefabInstancePropertyModifications(falling);
+        p = falling.transform.TransformPoint(falling.ExitLocal);
+
+        // 5. Gate lane, 6 m, with the sliding gate in the middle
+        var gateLane = AddShape<TrackPath>("GateLane", track, p + new Vector3(0f, -0.001f, -DeckOverlap), mat);
+        gateLane.sections = new List<TrackPath.Section> { new TrackPath.Section(DeckOverlap + 6f + DeckOverlap, 0f) };
+        gateLane.Rebuild();
+
+        var gate = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        gate.name = "Gate";
+        gate.transform.SetParent(track, false);
+        gate.transform.position = gateLane.transform.position + new Vector3(0f, 0.2f, DeckOverlap + 3.5f);
+        gate.transform.localScale = new Vector3(0.5f, 0.4f, 0.25f);
+        gate.GetComponent<MeshRenderer>().sharedMaterial = LoadColorMaterial("ObstacleRed", new Color(0.85f, 0.15f, 0.12f));
+        var rb = gate.AddComponent<Rigidbody>();
+        rb.isKinematic = true;
+        var mover = gate.AddComponent<MovingObstacle>();
+        mover.mode = MovingObstacle.Mode.Slide;
+        mover.distance = 0.275f;
+        mover.period = 2.5f;
+
+        // 6. Pit floor far below everything
         var pit = GameObject.CreatePrimitive(PrimitiveType.Cube);
         pit.name = "Pit";
         pit.transform.SetParent(track, false);
-        pit.transform.position = new Vector3(0f, -3f, 9f);
-        pit.transform.localScale = new Vector3(8f, 0.2f, 14f);
+        pit.transform.position = new Vector3(0.5f, -8f, 15f);
+        pit.transform.localScale = new Vector3(12f, 0.2f, 40f);
 
-        Vector3 deckStart = landing.transform.position + new Vector3(0f, landing.Rise, landing.length);
-        AddDeckBallAndCamera(track, deckStart, -0.35f, 10f, 8f);
+        Vector3 deckStart = gateLane.transform.TransformPoint(gateLane.EndLocal) - new Vector3(0f, 0f, DeckOverlap);
+        AddDeckBallAndCamera(track, deckStart, 0f, 0f, 9f);
+        Finish(path);
+    }
+
+    // Level 4, The Swirl. Straight 4 m, spiral down 2.5 m in 2 turns, straight 3 m, pins at the bottom.
+    // A ball that enters too fast flies off in the overflow zone of the first turn.
+    [MenuItem("Bowling/Build Level 4 Scene")]
+    public static void BuildLevel4()
+    {
+        string path = "Assets/Scenes/Level4.unity";
+        if (!PrepareNewScene(path)) return;
+
+        var track = new GameObject("Track").transform;
+        var spiral = AddShape<SpiralShape>("Spiral", track, Vector3.zero, LoadTrackMaterial());
+        spiral.descent = 4f;                  // bigger drop = more speed at the bottom
+        spiral.leadOut = 3f + DeckOverlap;   // runs onto the deck, see DeckOverlap
+        spiral.deckOverlap = DeckOverlap;
+        spiral.Rebuild();
+
+        // Pit far below, so lost balls stop somewhere
+        var pit = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        pit.name = "Pit";
+        pit.transform.SetParent(track, false);
+        pit.transform.position = new Vector3(1.5f, -12f, 5f);
+        pit.transform.localScale = new Vector3(14f, 0.2f, 20f);
+
+        Vector3 deckStart = spiral.transform.TransformPoint(spiral.ExitLocal - spiral.ExitForward * DeckOverlap);
+        var deck = AddDeckBallAndCamera(track, deckStart, 0f, 0f, 5f);
+
+        // Lane guide over the exit straight. It belongs to the PinDeck so it moves with it.
+        // It covers the straight after the spiral and stops 0.3 m before the head pin.
+        AddLaneGuide(deck, spiral.leadOut - DeckOverlap, 0.2f);
+
+        // From now on the spiral moves the deck to its exit whenever you change it
+        spiral.pinDeck = deck;
+        spiral.Rebuild();
+
+        // Look down a bit more, the pins are 2.5 m below the player
+        var cam = GameObject.Find("Main Camera");
+        if (cam != null) cam.transform.rotation = Quaternion.Euler(25f, 0f, 0f);
         Finish(path);
     }
 
@@ -300,19 +451,281 @@ public static class TrackBuilder
 
         var falling = PlaceLoopHalf("Loop_Falling", track, new Vector3(rising.sideOffset, 0f, rising.leadIn));
         falling.leadIn = rising.leadIn;
-        falling.leadOut = 4f;
+        falling.leadOut = 4f + DeckOverlap;   // runs onto the deck, see DeckOverlap
         falling.fallingWidth = 1.5f;   // values tuned in the editor on 2026-11-30
         falling.topFlatness = 0.31f;
         falling.Rebuild();
         PrefabUtility.RecordPrefabInstancePropertyModifications(falling);
 
         // Then the pins
-        Vector3 pos = falling.transform.TransformPoint(falling.ExitLocal);
+        Vector3 pos = falling.transform.TransformPoint(falling.ExitLocal) - new Vector3(0f, 0f, DeckOverlap);
         AddDeckBallAndCamera(track, pos, 0f, 0f, 8f);
         Finish(path);
     }
 
+    // Level 6, The Gatekeeper. Plain 12 m lane with a red gate sliding side to side halfway down.
+    // There is always a gap on one side. Throw at the right moment, aim for the open side, or both.
+    [MenuItem("Bowling/Build Level 6 Scene")]
+    public static void BuildLevel6()
+    {
+        string path = "Assets/Scenes/Level6.unity";
+        if (!PrepareNewScene(path)) return;
+
+        var track = new GameObject("Track").transform;
+        var lane = AddShape<TrackPath>("TrackPath", track, Vector3.zero, LoadTrackMaterial());
+        lane.sections = new List<TrackPath.Section> { new TrackPath.Section(12f + DeckOverlap, 0f) };
+        lane.Rebuild();
+
+        // The gate. 0.5 m wide in a 1.05 m lane, sliding 0.275 m each way, so it never enters the walls.
+        var gate = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        gate.name = "Gate";
+        gate.transform.SetParent(track, false);
+        gate.transform.position = new Vector3(0f, 0.2f, 7f);
+        gate.transform.localScale = new Vector3(0.5f, 0.4f, 0.25f);
+        gate.GetComponent<MeshRenderer>().sharedMaterial = LoadColorMaterial("ObstacleRed", new Color(0.85f, 0.15f, 0.12f));
+        var rb = gate.AddComponent<Rigidbody>();
+        rb.isKinematic = true;
+        var mover = gate.AddComponent<MovingObstacle>();
+        mover.mode = MovingObstacle.Mode.Slide;
+        mover.distance = 0.275f;
+        mover.period = 2.5f;
+
+        Vector3 deckStart = lane.transform.TransformPoint(lane.EndLocal) - new Vector3(0f, 0f, DeckOverlap);
+        AddDeckBallAndCamera(track, deckStart, 0f, 0f, 5f);
+        Finish(path);
+    }
+
+    // Level 7, The S-Bend. Straight, gentle left bend, short straight, gentle right bend, straight, pins.
+    // Smooth U-shaped channel, the ball banks up the outside of each turn by itself.
+    [MenuItem("Bowling/Build Level 7 Scene")]
+    public static void BuildLevel7()
+    {
+        string path = "Assets/Scenes/Level7.unity";
+        if (!PrepareNewScene(path)) return;
+
+        // Gentle bends, 30 degrees each on a 6 m radius
+        const float turnAngle = 30f;
+        const float turnRadius = 6f;
+        float turnLength = turnAngle * Mathf.Deg2Rad * turnRadius;
+
+        var track = new GameObject("Track").transform;
+        var channel = AddShape<ChannelPath>("ChannelPath", track, Vector3.zero, LoadTrackMaterial());
+        channel.segments = new List<ChannelPath.Segment>
+        {
+            new ChannelPath.Segment(3f, 0f),
+            new ChannelPath.Segment(turnLength, -turnAngle),   // left
+            new ChannelPath.Segment(1f, 0f),
+            new ChannelPath.Segment(turnLength, turnAngle),    // right
+            new ChannelPath.Segment(3f + DeckOverlap, 0f),
+        };
+        channel.deckOverlap = DeckOverlap;
+        channel.Rebuild();
+
+        Vector3 deckStart = channel.transform.TransformPoint(channel.ExitLocal - channel.ExitForward * DeckOverlap);
+        var deck = AddDeckBallAndCamera(track, deckStart, 0f, 0f, 6f);
+
+        // Straighten the ball on the last straight before the pins
+        AddLaneGuide(deck, 3f, 0.2f);
+
+        // From now on the track moves the deck to its end whenever you change it
+        channel.pinDeck = deck;
+        channel.Rebuild();
+        Finish(path);
+    }
+
+    // Level 8, The Turntable. Full-width lane ending at a round pit. A full-width bridge across the pit
+    // spins slowly around its middle. Only when it lines up with the lane can the ball cross; otherwise it falls.
+    // The bridge ends are arcs of the circle it turns in, and the lane ends are matching hollow arcs just
+    // outside it, so the bridge turns freely and leaves an even 5 cm gap when lined up.
+    // Each piece sits 1 mm lower than the one before, so the ball rolls off edges instead of hitting them.
+    [MenuItem("Bowling/Build Level 8 Scene")]
+    public static void BuildLevel8()
+    {
+        string path = "Assets/Scenes/Level8.unity";
+        if (!PrepareNewScene(path)) return;
+
+        Material mat = LoadTrackMaterial();
+        const float bridgeRadius = 1.2f;    // the bridge is 2.4 m long, its ends are arcs of this radius
+        const float pitRadius = 1.25f;      // lane ends hug a circle 5 cm bigger
+        const float approachLength = 5f;
+
+        var track = new GameObject("Track").transform;
+
+        // 1. Approach, full width, hollowed end around the turntable
+        var approach = AddShape<ArcLane>("Approach", track, Vector3.zero, mat);
+        approach.length = approachLength;
+        approach.endShape = ArcLane.EndShape.Concave;
+        approach.endRadius = pitRadius;
+        approach.Rebuild();
+        float centreZ = approachLength + pitRadius;
+
+        // 2. The turntable. The root spins (kinematic Rigidbody + MovingObstacle), the bridge is its child.
+        var table = new GameObject("Turntable");
+        table.transform.SetParent(track, false);
+        table.transform.position = new Vector3(0f, -0.001f, centreZ);
+        var rb = table.AddComponent<Rigidbody>();
+        rb.isKinematic = true;
+        var spin = table.AddComponent<MovingObstacle>();
+        spin.mode = MovingObstacle.Mode.Spin;
+        spin.spinSpeed = 30f;        // degrees per second, lines up every 6 s
+        spin.phase = 0.25f;          // starts sideways, so the first throw needs timing
+
+        // Full-width bridge with rounded ends (arcs of its turning circle)
+        var bridge = AddShape<ArcLane>("Bridge", table.transform, Vector3.zero, mat);
+        bridge.transform.localPosition = new Vector3(0f, 0f, -bridgeRadius);
+        bridge.length = bridgeRadius * 2f;
+        bridge.startShape = ArcLane.EndShape.Convex;
+        bridge.startRadius = bridgeRadius;
+        bridge.endShape = ArcLane.EndShape.Convex;
+        bridge.endRadius = bridgeRadius;
+        bridge.Rebuild();
+
+        // Pillar under the middle, for looks only (no collider)
+        var pillar = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        pillar.name = "Pillar";
+        pillar.transform.SetParent(table.transform, false);
+        pillar.transform.localPosition = new Vector3(0f, -1.6f, 0f);
+        pillar.transform.localScale = new Vector3(0.3f, 1.5f, 0.3f);
+        UnityEngine.Object.DestroyImmediate(pillar.GetComponent<Collider>());
+
+        // 3. Exit lane after the pit, full width, hollowed start around the turntable, then the pins
+        var exit = AddShape<ArcLane>("Exit", track, new Vector3(0f, -0.002f, centreZ + pitRadius), mat);
+        exit.length = 2f + DeckOverlap;
+        exit.startShape = ArcLane.EndShape.Concave;
+        exit.startRadius = pitRadius;
+        exit.Rebuild();
+
+        // 4. Pit floor far below
+        var pit = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        pit.name = "Pit";
+        pit.transform.SetParent(track, false);
+        pit.transform.position = new Vector3(0f, -4f, centreZ);
+        pit.transform.localScale = new Vector3(8f, 0.2f, 8f);
+
+        Vector3 deckStart = exit.transform.TransformPoint(exit.EndLocal) - new Vector3(0f, 0f, DeckOverlap);
+        AddDeckBallAndCamera(track, deckStart, 0f, 0f, 5f);
+        Finish(path);
+    }
+
+    // Level 9, Split Path. The lane widens into a fork and a wedge splits it into two full-width lanes:
+    //   Left  "The Ledge"  flat, no wall on its outer side. Fast, but drift left and the ball is lost.
+    //   Right "The Hump"   walled, with a 0.8 m hill. Safe, but a weak throw rolls back.
+    // Both merge back into one lane before the pins. Players pick a route by moving the ball left or right.
+    // Each piece sits 1 mm lower than the one before and overlaps it, so the ball rolls off edges.
+    [MenuItem("Bowling/Build Level 9 Scene")]
+    public static void BuildLevel9()
+    {
+        string path = "Assets/Scenes/Level9.unity";
+        if (!PrepareNewScene(path)) return;
+
+        Material mat = LoadTrackMaterial();
+        const float lane = 1.05f;
+        const float gap = 0.15f;                       // space between the two branches (their walls sit in it)
+        float split = 2f * lane + gap;                 // floor width where the branches start
+        float branchX = (lane + gap) / 2f;             // branch centres at -0.6 and +0.6
+        const float branchLength = 6f;
+
+        var track = new GameObject("Track").transform;
+
+        // 1. Approach, then the fork widening to two lanes
+        var approach = AddShape<TrackPath>("Approach", track, Vector3.zero, mat);
+        approach.sections = new List<TrackPath.Section>
+        {
+            new TrackPath.Section(3f, 0f),
+            new TrackPath.Section(1.5f, 0f, 0.8f, split),
+        };
+        approach.Rebuild();
+        float forkEnd = approach.EndLocal.z;
+
+        // 2. Wedge that splits the ball's path, from a point in the fork to the start of the branches
+        AddWedge(track, mat, new Vector3(0f, 0f, forkEnd - 1f), 1f, gap, 0.3f);
+
+        // 3. Left branch, The Ledge. No wall on its left (outer) side.
+        var ledge = AddShape<TrackPath>("Left_TheLedge", track, new Vector3(-branchX, -0.001f, forkEnd - DeckOverlap), mat);
+        ledge.leftWall = false;
+        ledge.sections = new List<TrackPath.Section> { new TrackPath.Section(branchLength + DeckOverlap, 0f) };
+        ledge.Rebuild();
+
+        // 4. Right branch, The Hump. Up 0.8 m, flat 1 m, down 0.8 m.
+        var hump = AddShape<TrackPath>("Right_TheHump", track, new Vector3(branchX, -0.001f, forkEnd - DeckOverlap), mat);
+        hump.sections = new List<TrackPath.Section>
+        {
+            new TrackPath.Section(1f + DeckOverlap, 0f),
+            new TrackPath.Section(2f, 0.8f, 0.6f),
+            new TrackPath.Section(1f, 0f),
+            new TrackPath.Section(2f, -0.8f, 0.6f),
+        };
+        hump.Rebuild();
+
+        // 5. Merge back to one lane, then a short straight onto the deck
+        float mergeStart = forkEnd + branchLength;
+        var merge = AddShape<TrackPath>("Merge", track, new Vector3(0f, -0.002f, mergeStart - DeckOverlap), mat);
+        merge.width = split;
+        merge.sections = new List<TrackPath.Section>
+        {
+            new TrackPath.Section(1.5f + DeckOverlap, 0f, 0.8f, lane),
+            new TrackPath.Section(1.5f + DeckOverlap, 0f),
+        };
+        merge.Rebuild();
+
+        // 6. Pit floor far below
+        var pit = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        pit.name = "Pit";
+        pit.transform.SetParent(track, false);
+        pit.transform.position = new Vector3(0f, -4f, mergeStart - 2f);
+        pit.transform.localScale = new Vector3(10f, 0.2f, 14f);
+
+        Vector3 deckStart = merge.transform.TransformPoint(merge.EndLocal) - new Vector3(0f, 0f, DeckOverlap);
+        var deck = AddDeckBallAndCamera(track, deckStart, 0f, 0f, 5f);
+
+        // Bring the ball back to the middle after the merge
+        AddLaneGuide(deck, 2.5f, 0.2f);
+        Finish(path);
+    }
+
+    // Triangular divider standing on the floor: a point at 'tip', 'length' long, 'width' wide at its back end.
+    static void AddWedge(Transform parent, Material mat, Vector3 tip, float length, float width, float height)
+    {
+        var frames = new List<TrackMesh.Frame>();
+        foreach (float z in new[] { 0f, length })
+        {
+            var f = new TrackMesh.Frame();
+            f.pos = new Vector3(0f, 0f, z);
+            f.fwd = Vector3.forward;
+            f.right = Vector3.right;
+            f.up = Vector3.up;
+            frames.Add(f);
+        }
+        var tm = new TrackMesh();
+        tm.AddSweep(frames, i => { float w = i == 0 ? 0.005f : width / 2f; return new Vector4(-w, w, 0f, height); });
+        var mesh = tm.ToMesh("Wedge");
+
+        var go = new GameObject("Divider");
+        go.transform.SetParent(parent, false);
+        go.transform.position = tip;
+        go.AddComponent<MeshFilter>().sharedMesh = mesh;
+        go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+        go.AddComponent<MeshCollider>().sharedMesh = mesh;
+    }
+
     // ------------------------------------------------------------------ helpers
+
+    // Plain coloured material, created once in Assets/Prefabs/Track/Materials.
+    static Material LoadColorMaterial(string name, Color color)
+    {
+        string folder = TrackFolder + "/Materials";
+        string path = folder + "/" + name + ".mat";
+        var existing = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (existing != null) return existing;
+
+        var shader = Shader.Find("Universal Render Pipeline/Lit");
+        if (shader == null) return LoadTrackMaterial();
+        EnsureFolder(folder);
+        var m = new Material(shader);
+        m.SetColor("_BaseColor", color);
+        AssetDatabase.CreateAsset(m, path);
+        return m;
+    }
 
     static bool PrepareNewScene(string scenePath)
     {
@@ -346,13 +759,27 @@ public static class TrackBuilder
     }
 
     // Temporary pin deck (a plain 6 m straight) starting at deckStart, plus pins, test ball and camera.
-    static void AddDeckBallAndCamera(Transform track, Vector3 deckStart, float ballOffset, float ballAngle, float ballSpeed)
+    // How far a one-piece track runs onto the pin deck. The deck sits DeckDrop lower, so the ball
+    // rolls off the end of the track onto the deck instead of hitting the deck's front edge.
+    const float DeckOverlap = 0.3f;
+    const float DeckDrop = 0.001f;
+
+    // Pin deck (a plain 6 m straight with a box floor, which the PinDeckTrapdoor needs) starting at deckStart,
+    // placed DeckDrop lower, plus pins, test ball and camera.
+    // Returns the "PinDeck" object that holds the deck and the pin rack, so it can be moved as one.
+    static Transform AddDeckBallAndCamera(Transform track, Vector3 deckStart, float ballOffset, float ballAngle, float ballSpeed)
     {
+        deckStart.y -= DeckDrop;
+        var deckRoot = new GameObject("PinDeck").transform;
+        deckRoot.SetParent(track, false);
+        deckRoot.position = deckStart;
+
         Vector3 pos = deckStart;
         Quaternion rot = Quaternion.identity;
-        PlacePiece(Straight6Path, track, ref pos, ref rot);
+        PlacePiece(Straight6Path, deckRoot, ref pos, ref rot);
 
         var rackGo = new GameObject("PinRack");
+        rackGo.transform.SetParent(deckRoot, false);
         rackGo.transform.position = deckStart + new Vector3(0f, 0f, 0.5f);
         var rack = rackGo.AddComponent<PinRack>();
         rack.pinPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PinPrefabPath);
@@ -379,6 +806,21 @@ public static class TrackBuilder
             cam.transform.SetPositionAndRotation(new Vector3(0f, 1.8f, -1.5f), Quaternion.Euler(12f, 0f, 0f));
             if (cam.GetComponent<FlyCamera>() == null) cam.AddComponent<FlyCamera>();
         }
+        return deckRoot;
+    }
+
+    // Invisible lane guide under 'deck' (a PinDeck). It starts 'before' metres before the deck
+    // and ends 'into' metres onto the deck. The head pin is 0.5 m onto the deck.
+    static LaneGuide AddLaneGuide(Transform deck, float before, float into)
+    {
+        var go = new GameObject("LaneGuide");
+        go.transform.SetParent(deck, false);
+        float length = before + into;
+        go.transform.localPosition = new Vector3(0f, 0.3f, (into - before) / 2f);
+        var box = go.AddComponent<BoxCollider>();
+        box.isTrigger = true;
+        box.size = new Vector3(1.4f, 0.8f, length);
+        return go.AddComponent<LaneGuide>();
     }
 
     static LoopShape PlaceLoopHalf(string prefabName, Transform parent, Vector3 position)
