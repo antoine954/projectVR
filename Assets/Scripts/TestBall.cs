@@ -7,7 +7,7 @@ using UnityEngine.InputSystem;
 //   Up / Down arrows      change the speed
 //   1 / 2 / 3             light / medium / heavy ball
 //   Enter                 throw
-//   R                     reset ball and pins
+//   R                     new game (ball and pins reset, score cleared)
 public class TestBall : MonoBehaviour
 {
     public PinRack rack;
@@ -128,8 +128,13 @@ public class TestBall : MonoBehaviour
         transform.position = startPos + Vector3.right * offset;
     }
 
+    void OnEnable() => GameEvents.OnBallReturn += ResetBall;
+    void OnDisable() => GameEvents.OnBallReturn -= ResetBall;
+
     void Launch()
     {
+        var game = BowlingGame.Instance;
+        if (game != null && !game.CanThrow) return;
         launched = true;
         rb.isKinematic = false;
         rb.linearVelocity = AimDirection * LaunchSpeed + Vector3.right * sidewaysSpeed;
@@ -145,7 +150,14 @@ public class TestBall : MonoBehaviour
     [Tooltip("Multiplies the hand speed. Raise it if throws feel weak in the simulator.")]
     public float throwStrength = 1f;
 
-    public bool CanBeGrabbed => !launched && !held;
+    public bool CanBeGrabbed
+    {
+        get
+        {
+            var game = BowlingGame.Instance;
+            return !launched && !held && (game == null || game.CanThrow);
+        }
+    }
     public bool IsHeld => held;
     public float LastThrowSpeed { get; private set; }
 
@@ -174,13 +186,17 @@ public class TestBall : MonoBehaviour
         Vector3 dir = handVelocity.sqrMagnitude > 1e-6f ? handVelocity.normalized : Vector3.zero;
         LastThrowSpeed = ballSpeed;
 
+        // Just let go without swinging: put the ball back instead of counting a roll.
+        if (ballSpeed < 0.3f) { ResetBall(); return; }
+
         launched = true;
         rb.isKinematic = false;
         rb.linearVelocity = dir * ballSpeed;
         rb.angularVelocity = Vector3.zero;
-        if (ballSpeed > 0.3f) rack.GetComponent<PinSettleDetector>().StartWatching();
+        rack.GetComponent<PinSettleDetector>().StartWatching();
     }
 
+    // B / Y in VR: same as R on the keyboard.
     public void ResetBallAndPins() => ResetAll();
 
     public void NextWeight()
@@ -188,7 +204,17 @@ public class TestBall : MonoBehaviour
         if (CanBeGrabbed) SetWeight((weightIndex + 1) % weights.Length);
     }
 
+    // R: new game (or just re-rack if there is no BowlingGame).
     void ResetAll()
+    {
+        var game = BowlingGame.Instance;
+        if (game != null) { game.NewGame(); return; }
+        ResetBall();
+        rack.SpawnPins();
+    }
+
+    // Brings the ball back to the start for the next roll (pins untouched).
+    public void ResetBall()
     {
         if (!rb.isKinematic)
         {
@@ -200,7 +226,6 @@ public class TestBall : MonoBehaviour
         held = false;
         transform.rotation = startRot;
         PlaceAtStart();
-        rack.SpawnPins();
     }
 
     void CreateAimLine()
@@ -231,9 +256,9 @@ public class TestBall : MonoBehaviour
         GUI.Label(new Rect(10, 10, 900, 30),
             $"Position {offset:+0.00;-0.00} m    Angle {aimAngle:+0;-0} deg    Speed {LaunchSpeed:0.0} m/s    Ball {WeightLabel}", style);
         GUI.Label(new Rect(10, 35, 900, 30),
-            "Arrows Left/Right move    J / L angle    Arrows Up/Down speed    1/2/3 weight    Enter throw    R reset", style);
+            "Arrows Left/Right move    J / L angle    Arrows Up/Down speed    1/2/3 weight    Enter throw    R new game", style);
         if (VRHeadTracking.Rig != null)
             GUI.Label(new Rect(10, 60, 900, 30),
-                $"VR: grip near ball = grab (trigger = pull it to your hand), swing + let go = throw, A/X = weight, B/Y = reset    Last throw {LastThrowSpeed:0.0} m/s", style);
+                $"VR: grip near ball = grab (trigger = pull it to your hand), swing + let go = throw, A/X = weight, B/Y = new game    Last throw {LastThrowSpeed:0.0} m/s", style);
     }
 }

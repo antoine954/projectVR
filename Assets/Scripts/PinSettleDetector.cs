@@ -19,6 +19,11 @@ public class PinSettleDetector : MonoBehaviour
         stillTimer = 0f;
     }
 
+    public void StopWatching()
+    {
+        watching = false;
+    }
+
     void Update()
     {
         if (!watching) return;
