@@ -11,6 +11,16 @@ public class Pin : MonoBehaviour
         rb.centerOfMass = new Vector3(0, -0.08f, 0);
     }
 
+    void Start()
+    {
+        // Start asleep: a sleeping body ignores tiny contact jitter with the lane
+        // and only wakes up when something moving (ball or another pin) touches it.
+        if (rb.isKinematic) return; // being placed by the magic pinsetter
+        rb.linearVelocity = Vector3.zero;
+        rb.angularVelocity = Vector3.zero;
+        rb.Sleep();
+    }
+
     public bool IsDown(float deckY)
     {
         float tilt = Vector3.Angle(transform.up, Vector3.up);
