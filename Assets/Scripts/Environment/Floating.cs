@@ -2,11 +2,10 @@ using UnityEngine;
 
 public class Floating : MonoBehaviour
 {
-
     [Header("Paramètres de flottement")]
     [Tooltip("Hauteur du déplacement vertical en mètres")]
     public float amplitudeFlottement = 0.15f;
-    [Tooltip("Vitesse de montée et de descente")]
+    [Tooltip("Vitesse moyenne de montée et de descente")]
     public float vitesseFlottement = 1.5f;
 
     [Header("Oscillation de la lumière")]
@@ -14,16 +13,31 @@ public class Floating : MonoBehaviour
     public Light pointLight;
     public float intensiteMin = 1.5f;
     public float intensiteMax = 3.0f;
-    [Tooltip("Rapidité du scintillement de la flamme")]
+    [Tooltip("Rapidité moyenne du scintillement de la flamme")]
     public float vitesseScintillement = 4.0f;
 
+    [Header("Désynchronisation entre bougies")]
+    [Range(0f, 0.5f)]
+    [Tooltip("Écart aléatoire de vitesse (0.2 = ±20 %) pour éviter toute synchronisation au fil du temps")]
+    public float variationAleatoire = 0.2f;
+
     private Vector3 positionInitiale;
-    private float decalageAleatoire;
+    private float phaseFlottement;
+    private float graineScintillement;
+    private float vitesseFlottementReelle;
+    private float vitesseScintillementReelle;
 
     void Start()
     {
         positionInitiale = transform.position;
-        decalageAleatoire = Random.Range(0f, 100f);
+
+        // Point de départ différent pour chaque bougie
+        phaseFlottement = Random.Range(0f, Mathf.PI * 2f);
+        graineScintillement = Random.Range(0f, 1000f);
+
+        // Vitesse propre à chaque bougie pour décaler leurs cycles dans le temps
+        vitesseFlottementReelle = vitesseFlottement * Random.Range(1f - variationAleatoire, 1f + variationAleatoire);
+        vitesseScintillementReelle = vitesseScintillement * Random.Range(1f - variationAleatoire, 1f + variationAleatoire);
 
         if (pointLight == null)
         {
@@ -33,15 +47,16 @@ public class Floating : MonoBehaviour
 
     void Update()
     {
-        // Mouvement vertical fluide de flottement
-        float nouveauY = positionInitiale.y + Mathf.Sin(Time.time * vitesseFlottement) * amplitudeFlottement;
+        // Mouvement vertical indépendant
+        float nouveauY = positionInitiale.y + Mathf.Sin((Time.time * vitesseFlottementReelle) + phaseFlottement) * amplitudeFlottement;
         transform.position = new Vector3(positionInitiale.x, nouveauY, positionInitiale.z);
 
-        // Oscillation organique de l'intensité lumineuse
+        // Oscillation lumineuse indépendante
         if (pointLight != null)
         {
-            float bruit = Mathf.PerlinNoise(decalageAleatoire, Time.time * vitesseScintillement);
+            float bruit = Mathf.PerlinNoise(graineScintillement, Time.time * vitesseScintillementReelle);
             pointLight.intensity = Mathf.Lerp(intensiteMin, intensiteMax, bruit);
         }
     }
+
 }
