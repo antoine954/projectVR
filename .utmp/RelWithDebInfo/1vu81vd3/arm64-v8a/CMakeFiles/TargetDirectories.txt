@@ -1,0 +1,5 @@
+C:/Users/cfifd/OneDrive - De Vinci/ESILV/A4 MDS/VR/projectVR/.utmp/RelWithDebInfo/1vu81vd3/arm64-v8a/CMakeFiles/edit_cache.dir
+C:/Users/cfifd/OneDrive - De Vinci/ESILV/A4 MDS/VR/projectVR/.utmp/RelWithDebInfo/1vu81vd3/arm64-v8a/CMakeFiles/rebuild_cache.dir
+C:/Users/cfifd/OneDrive - De Vinci/ESILV/A4 MDS/VR/projectVR/.utmp/RelWithDebInfo/1vu81vd3/arm64-v8a/GameActivity/CMakeFiles/game.dir
+C:/Users/cfifd/OneDrive - De Vinci/ESILV/A4 MDS/VR/projectVR/.utmp/RelWithDebInfo/1vu81vd3/arm64-v8a/GameActivity/CMakeFiles/edit_cache.dir
+C:/Users/cfifd/OneDrive - De Vinci/ESILV/A4 MDS/VR/projectVR/.utmp/RelWithDebInfo/1vu81vd3/arm64-v8a/GameActivity/CMakeFiles/rebuild_cache.dir
