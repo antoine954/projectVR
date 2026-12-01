@@ -104,8 +104,18 @@ public class TestBall : MonoBehaviour
             if (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame) Launch();
         }
 
+        if (kb.leftBracketKey.wasPressedThisFrame) AdjustSpeedMultiplier(-SpeedMultiplierStep);
+        if (kb.rightBracketKey.wasPressedThisFrame) AdjustSpeedMultiplier(SpeedMultiplierStep);
+        if (kb.bKey.wasPressedThisFrame) ToggleBoost();
+
         if (kb.rKey.wasPressedThisFrame) ResetAll();
         UpdateAimLine();
+    }
+
+    // Raises or lowers the speed multiplier by 'step', in quarter steps between 0.5 and 6.
+    public void AdjustSpeedMultiplier(float step)
+    {
+        releaseSpeedMultiplier = Mathf.Clamp(Mathf.Round((releaseSpeedMultiplier + step) / SpeedMultiplierStep) * SpeedMultiplierStep, 0.5f, 6f);
     }
 
     public void SetWeight(int index)
@@ -159,8 +169,18 @@ public class TestBall : MonoBehaviour
     public float maxHandSpeed = 10f;
     [Tooltip("Multiplies the hand speed. Raise it if throws feel weak in the simulator.")]
     public float throwStrength = 1f;
-    [Tooltip("Multiplies the ball's speed once it has left the hand, so an ordinary roll crosses the lane quickly.")]
-    public float releaseSpeedMultiplier = 3.5f;
+    [Tooltip("Multiplies the ball's speed once it has left the hand, so an ordinary roll crosses the lane quickly. " +
+             "Changed in the game with the right thumbstick (VR) or [ and ] (keyboard).")]
+    public float releaseSpeedMultiplier = 1.5f;
+    public const float SpeedMultiplierStep = 0.25f;
+    [Tooltip("BOOST: while it is on, throws use this multiplier instead of the one above. " +
+             "Toggled with a click of the right thumbstick (VR) or B (keyboard).")]
+    public float boostMultiplier = 3.5f;
+
+    public bool BoostActive { get; private set; }
+    // The multiplier a throw uses right now.
+    public float EffectiveSpeedMultiplier => BoostActive ? boostMultiplier : releaseSpeedMultiplier;
+    public void ToggleBoost() => BoostActive = !BoostActive;
     [Tooltip("The ball never leaves the hand faster than this (m/s). Very fast balls can pass through pins and the lane.")]
     public float maxBallSpeed = 20f;
     [Tooltip("A released ball only counts as a roll once it has travelled this far toward the pins (m). " +
@@ -243,7 +263,7 @@ public class TestBall : MonoBehaviour
         Vector3 dir = handVelocity.sqrMagnitude > 1e-6f ? handVelocity.normalized : Vector3.zero;
 
         // A real throw leaves faster (releaseSpeedMultiplier). Just letting go (below 0.3 m/s) is a drop and keeps its speed.
-        if (ballSpeed >= 0.3f) ballSpeed = Mathf.Min(ballSpeed * releaseSpeedMultiplier, maxBallSpeed);
+        if (ballSpeed >= 0.3f) ballSpeed = Mathf.Min(ballSpeed * EffectiveSpeedMultiplier, maxBallSpeed);
         LastThrowSpeed = ballSpeed;
 
         // The ball is now free. It only counts as a roll once it rolls far enough toward
@@ -350,7 +370,7 @@ public class TestBall : MonoBehaviour
         GUI.Label(new Rect(10, 10, 900, 30),
             $"Position {offset:+0.00;-0.00} m    Angle {aimAngle:+0;-0} deg    Speed {LaunchSpeed:0.0} m/s    Ball {WeightLabel}", style);
         GUI.Label(new Rect(10, 35, 900, 30),
-            "Arrows Left/Right move    J / L angle    Arrows Up/Down speed    1/2/3 weight    Enter throw    R new game", style);
+            "Arrows Left/Right move    J / L angle    Arrows Up/Down speed    1/2/3 weight    [ ] throw speed    B boost    Enter throw    R new game", style);
         if (VRHeadTracking.Rig != null)
             GUI.Label(new Rect(10, 60, 900, 30),
                 $"VR: grip near ball = grab (trigger = pull it to your hand), swing + let go = throw (dropped? grab it again), A = next level, X = previous level, Y = restart level, B = weight    Last throw {LastThrowSpeed:0.0} m/s", style);

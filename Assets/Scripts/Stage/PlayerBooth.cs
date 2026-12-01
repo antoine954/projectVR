@@ -68,7 +68,7 @@ public class PlayerBooth : MonoBehaviour
     public Vector2Int resolution = new Vector2Int(640, 360);
 
     Transform generated;
-    Transform[] screens = new Transform[3];   // 0 left (overview), 1 middle (score), 2 right (ball)
+    Transform[] screens = new Transform[4];   // 0 left (overview), 1 middle (score), 2 right (ball), 3 the controls (on the right side of the platform)
     Camera overviewCam, ballCam;
     ScoreBoard board;
     Text title;
@@ -101,6 +101,15 @@ public class PlayerBooth : MonoBehaviour
         screens[0] = generated.Find("Screen_TrackView");
         screens[1] = generated.Find("Screen_Score");
         screens[2] = generated.Find("Screen_BallCam");
+        // The controls screen was added later: build it into a booth that was generated without it
+        screens[3] = generated.Find("Screen_Controls");
+        if (screens[3] == null) screens[3] = ControlsScreen();
+    }
+
+    // On the right side of the platform, same style as the three screens on the left
+    Transform ControlsScreen()
+    {
+        return Screen("Screen_Controls", new Vector3(size.x / 2f + screenOutside, screenHeight, -size.y / 2f));
     }
 
     public void Rebuild()
@@ -140,6 +149,7 @@ public class PlayerBooth : MonoBehaviour
         screens[0] = Screen("Screen_TrackView", new Vector3(x, screenHeight, midZ - step));
         screens[1] = Screen("Screen_Score", new Vector3(x, screenHeight, midZ));
         screens[2] = Screen("Screen_BallCam", new Vector3(x, screenHeight, midZ + step));
+        screens[3] = ControlsScreen();
     }
 
     Transform Rod(string name, Vector3 a, Vector3 b, float radius, Material mat)
@@ -206,6 +216,7 @@ public class PlayerBooth : MonoBehaviour
         ballCam = MakeCamera("BallCamera", screens[2], false);
         if (ball != null) lastBallPos = ball.position;
         MakeTitle();
+        if (screens[3] != null) ControlsPanel.Create(screens[3], screenWidth, ScreenH);
     }
 
     Camera MakeCamera(string name, Transform screen, bool orthographic)

@@ -13,6 +13,8 @@ using UnityEngine.InputSystem;
 //   X (left hand)          previous level
 //   Y (left hand)          restart this level (its frame is cleared, all 10 pins come back)
 //   B (right hand)         next ball weight
+//   Right thumbstick       up / down: throw speed multiplier faster / slower
+//                          click: BOOST on / off (fixed 3.5x multiplier while it is on)
 //
 // Like VRHeadTracking it sets itself up; nothing to add to the scenes. It only does
 // something once VRHeadTracking has built the VR rig (headset or simulator running).
@@ -32,7 +34,8 @@ public class VRBallThrow : MonoBehaviour
     class Hand
     {
         public string name;
-        public InputAction position, rotation, grip, trigger, primary, secondary;
+        public InputAction position, rotation, grip, trigger, primary, secondary, stick, stickClick;
+        public bool stickPushed;                // the thumbstick is held past the threshold (one step per push)
         public Transform visual;
         public Transform[] knuckles, middles;   // finger joints (curl around the palm)
         public Transform thumb, thumbTip;
@@ -78,6 +81,10 @@ public class VRBallThrow : MonoBehaviour
         rot.AddBinding($"<XRController>{{{side}}}/deviceRotation");
         rot.AddBinding($"<XRController>{{{side}}}/{{DeviceRotation}}");
         rot.Enable();
+        var stick = new InputAction($"{side} Stick", InputActionType.Value, expectedControlType: "Vector2");
+        stick.AddBinding($"<XRController>{{{side}}}/{{Primary2DAxis}}");
+        stick.AddBinding($"<XRController>{{{side}}}/thumbstick");
+        stick.Enable();
         return new Hand
         {
             name = side,
@@ -87,6 +94,8 @@ public class VRBallThrow : MonoBehaviour
             trigger = Button("TriggerButton", "triggerPressed"),
             primary = Button("PrimaryButton", "primaryButton"),
             secondary = Button("SecondaryButton", "secondaryButton"),
+            stick = stick,
+            stickClick = Button("Primary2DAxisClick", "thumbstickClicked"),
         };
     }
 
@@ -95,7 +104,7 @@ public class VRBallThrow : MonoBehaviour
         foreach (var h in hands)
         {
             h.position.Dispose(); h.rotation.Dispose(); h.grip.Dispose(); h.trigger.Dispose();
-            h.primary.Dispose(); h.secondary.Dispose();
+            h.primary.Dispose(); h.secondary.Dispose(); h.stick.Dispose(); h.stickClick.Dispose();
         }
     }
 
@@ -136,6 +145,20 @@ public class VRBallThrow : MonoBehaviour
                 if (stage == null) { holdingHand = null; ball.ResetBallAndPins(); }
                 else if (left) stage.RestartLevel();
                 else ball.NextWeight();
+            }
+
+            // Right thumbstick: click = BOOST on / off, up / down = ball speed multiplier (one step per push)
+            if (!left)
+            {
+                if (h.stickClick.WasPressedThisFrame()) ball.ToggleBoost();
+
+                float push = h.stick.ReadValue<Vector2>().y;
+                if (!h.stickPushed && Mathf.Abs(push) > 0.7f)
+                {
+                    ball.AdjustSpeedMultiplier(push > 0f ? TestBall.SpeedMultiplierStep : -TestBall.SpeedMultiplierStep);
+                    h.stickPushed = true;
+                }
+                else if (Mathf.Abs(push) < 0.3f) h.stickPushed = false;
             }
 
             if (holdingHand == null && ball.CanBeGrabbed)
