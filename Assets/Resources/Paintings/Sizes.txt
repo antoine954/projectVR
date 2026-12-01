@@ -1,0 +1,6 @@
+Painting 1,200,188
+Painting 2,360,372
+Painting 3,330,492
+Painting 4,220,406
+Painting 5,414,415
+Painting 6,286,400

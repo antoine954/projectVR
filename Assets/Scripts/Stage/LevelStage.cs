@@ -82,6 +82,8 @@ public class LevelStage : MonoBehaviour
         game.enabled = false;
         game.LevelCompleted += OnLevelCompleted;
         if (ball != null) game.playerAnchor = ball.transform;
+
+        gameObject.AddComponent<WallPaintings>();   // six pictures on the room's walls
     }
 
     IEnumerator Start()

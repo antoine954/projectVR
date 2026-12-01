@@ -124,6 +124,12 @@ public class LevelStageEditor : Editor
                 ? stage.booth.BallSpot
                 : preview.transform.TransformPoint(info.ballStart);
         }
+
+        // The pictures on the room's walls (removed with the rest of the preview)
+        var pictures = new GameObject("PREVIEW Wall Paintings");
+        SceneManager.MoveGameObjectToScene(pictures, stage.gameObject.scene);
+        pictures.AddComponent<WallPaintings>().Build();
+        foreach (var t in pictures.GetComponentsInChildren<Transform>(true)) t.gameObject.hideFlags = HideFlags.DontSave;
         SceneView.RepaintAll();
     }
 
