@@ -5,6 +5,7 @@ using UnityEngine.InputSystem;
 //   Left / Right arrows   move the ball sideways on the lane
 //   J / L                 turn the throw angle left / right
 //   Up / Down arrows      change the speed
+//   1 / 2 / 3             light / medium / heavy ball
 //   Enter                 throw
 //   R                     new game (ball and pins reset, score cleared)
 public class TestBall : MonoBehaviour
@@ -20,10 +21,37 @@ public class TestBall : MonoBehaviour
     [Range(-30f, 30f)] public float aimAngle = 0f;
     public bool showAimLine = true;
 
+    [System.Serializable]
+    public struct BallWeight
+    {
+        public string name;
+        public float mass;   // kg (pins are 1.5 kg)
+        public Color color;  // only used if no material is found
+        [Tooltip("Leave empty to use Resources/Bowling Balls/Ball <name>.")]
+        public Material material;
+    }
+
+    [Header("Ball weights (keys 1 / 2 / 3)")]
+    public BallWeight[] weights =
+    {
+        new BallWeight { name = "Light",  mass = 3.0f, color = new Color(0.30f, 0.75f, 1.00f) },
+        new BallWeight { name = "Medium", mass = 5.5f, color = new Color(0.20f, 0.80f, 0.30f) },
+        new BallWeight { name = "Heavy",  mass = 7.25f, color = new Color(0.85f, 0.20f, 0.20f) },
+    };
+    public int weightIndex = 1;
+
+    [Tooltip("On: every throw uses the same effort, so a light ball leaves faster and a heavy ball slower (like a real throw). " +
+             "Off: every ball leaves at exactly 'Speed'.")]
+    public bool sameThrowEffort = true;
+    [Tooltip("'Speed' is the speed of a ball of this weight; other weights are scaled from it.")]
+    public float referenceMass = 5.5f;
+    Renderer ballRenderer;
+
     Rigidbody rb;
     Vector3 startPos;
     Quaternion startRot;
     bool launched;
+    bool held;          // in a VR hand (see VRBallThrow)
     LineRenderer aimLine;
     GUIStyle style;
 
@@ -39,6 +67,12 @@ public class TestBall : MonoBehaviour
         startPos = transform.position;
         startRot = transform.rotation;
         rb.isKinematic = true; // held still until the throw
+        // More solver iterations so the ball/pin weight difference shows up properly
+        // in collisions (the project default of 1 velocity iteration is quite soft).
+        rb.solverIterations = 12;
+        rb.solverVelocityIterations = 8;
+        ballRenderer = GetComponent<Renderer>();
+        SetWeight(weightIndex);
         CreateAimLine();
         PlaceAtStart();
     }
@@ -48,13 +82,16 @@ public class TestBall : MonoBehaviour
         var kb = Keyboard.current;
         if (kb == null) return;
 
-        if (!launched)
+        if (!launched && !held)
         {
             float dt = Time.deltaTime;
             if (kb.leftArrowKey.isPressed) offset -= 0.5f * dt;
             if (kb.rightArrowKey.isPressed) offset += 0.5f * dt;
             if (kb.jKey.isPressed) aimAngle -= 15f * dt;
             if (kb.lKey.isPressed) aimAngle += 15f * dt;
+            if (kb.digit1Key.wasPressedThisFrame || kb.numpad1Key.wasPressedThisFrame) SetWeight(0);
+            if (kb.digit2Key.wasPressedThisFrame || kb.numpad2Key.wasPressedThisFrame) SetWeight(1);
+            if (kb.digit3Key.wasPressedThisFrame || kb.numpad3Key.wasPressedThisFrame) SetWeight(2);
             if (kb.upArrowKey.wasPressedThisFrame) speed += 0.5f;
             if (kb.downArrowKey.wasPressedThisFrame) speed = Mathf.Max(0.5f, speed - 0.5f);
             offset = Mathf.Clamp(offset, -0.4f, 0.4f);
@@ -67,6 +104,28 @@ public class TestBall : MonoBehaviour
         if (kb.rKey.wasPressedThisFrame) ResetAll();
         UpdateAimLine();
     }
+
+    public void SetWeight(int index)
+    {
+        if (weights == null || weights.Length == 0) return;
+        weightIndex = Mathf.Clamp(index, 0, weights.Length - 1);
+        rb.mass = weights[weightIndex].mass;
+        if (ballRenderer == null) return;
+        var w = weights[weightIndex];
+        var mat = w.material != null ? w.material : Resources.Load<Material>($"Bowling Balls/Ball {w.name}");
+        if (mat != null) ballRenderer.sharedMaterial = mat;
+        else ballRenderer.material.color = w.color;
+    }
+
+    string WeightLabel => weights != null && weights.Length > 0
+        ? $"{weights[weightIndex].name} {weights[weightIndex].mass:0.0} kg" : $"{rb.mass:0.0} kg";
+
+    // Same effort = same energy: 1/2 m v^2 stays constant, so v scales with sqrt(refMass / m).
+    // The heavy ball is slower but carries more momentum, so it knocks pins harder and
+    // gets pushed off its line less; the light one is quick but deflects off the pins.
+    float LaunchSpeed => sameThrowEffort && rb.mass > 0f
+        ? speed * Mathf.Sqrt(referenceMass / rb.mass)
+        : speed;
 
     Vector3 AimDirection => Quaternion.Euler(0f, aimAngle, 0f) * Vector3.forward;
 
@@ -85,9 +144,71 @@ public class TestBall : MonoBehaviour
         if (rack == null) return;   // no track yet (Arena: the first track is still coming up)
         launched = true;
         rb.isKinematic = false;
-        rb.linearVelocity = AimDirection * speed + Vector3.right * sidewaysSpeed;
+        rb.linearVelocity = AimDirection * LaunchSpeed + Vector3.right * sidewaysSpeed;
         rb.angularVelocity = Vector3.zero;
         rack.GetComponent<PinSettleDetector>().StartWatching();
+    }
+
+    // ---------- VR hand throw (called by VRBallThrow) ----------
+
+    [Header("VR hand throw")]
+    [Tooltip("Hand speeds above this are capped, so a wild flick can't fire the ball unrealistically fast (m/s).")]
+    public float maxHandSpeed = 10f;
+    [Tooltip("Multiplies the hand speed. Raise it if throws feel weak in the simulator.")]
+    public float throwStrength = 1f;
+
+    public bool CanBeGrabbed
+    {
+        get
+        {
+            var game = BowlingGame.Instance;
+            return !launched && !held && (game == null || game.CanThrow);
+        }
+    }
+    public bool IsHeld => held;
+    public float LastThrowSpeed { get; private set; }
+
+    public void Grab()
+    {
+        if (!CanBeGrabbed) return;
+        held = true;
+        rb.isKinematic = true;
+    }
+
+    public void MoveWithHand(Vector3 position)
+    {
+        if (held) transform.position = position;
+    }
+
+    // The hand's speed is the throwing effort. With 'Same Throw Effort' on, the same
+    // swing sends a light ball off faster and a heavy ball slower (same rule as the
+    // keyboard throw: a ball of 'Reference Mass' leaves at the hand's speed).
+    public void ReleaseFromHand(Vector3 handVelocity)
+    {
+        if (!held) return;
+        held = false;
+
+        float handSpeed = Mathf.Min(handVelocity.magnitude, maxHandSpeed) * throwStrength;
+        float ballSpeed = sameThrowEffort && rb.mass > 0f ? handSpeed * Mathf.Sqrt(referenceMass / rb.mass) : handSpeed;
+        Vector3 dir = handVelocity.sqrMagnitude > 1e-6f ? handVelocity.normalized : Vector3.zero;
+        LastThrowSpeed = ballSpeed;
+
+        // Just let go without swinging: put the ball back instead of counting a roll.
+        if (ballSpeed < 0.3f) { ResetBall(); return; }
+
+        launched = true;
+        rb.isKinematic = false;
+        rb.linearVelocity = dir * ballSpeed;
+        rb.angularVelocity = Vector3.zero;
+        rack.GetComponent<PinSettleDetector>().StartWatching();
+    }
+
+    // B / Y in VR: same as R on the keyboard.
+    public void ResetBallAndPins() => ResetAll();
+
+    public void NextWeight()
+    {
+        if (CanBeGrabbed) SetWeight((weightIndex + 1) % weights.Length);
     }
 
     // R: new game (or just re-rack if there is no BowlingGame).
@@ -117,6 +238,7 @@ public class TestBall : MonoBehaviour
         }
         rb.isKinematic = true;
         launched = false;
+        held = false;
         transform.rotation = startRot;
         PlaceAtStart();
     }
@@ -136,7 +258,7 @@ public class TestBall : MonoBehaviour
     void UpdateAimLine()
     {
         if (aimLine == null) return;
-        aimLine.enabled = showAimLine && !launched;
+        aimLine.enabled = showAimLine && !launched && !held;
         if (!aimLine.enabled) return;
         Vector3 p = transform.position;
         aimLine.SetPosition(0, p);
@@ -147,8 +269,11 @@ public class TestBall : MonoBehaviour
     {
         if (style == null) style = new GUIStyle(GUI.skin.label) { fontSize = 18 };
         GUI.Label(new Rect(10, 10, 900, 30),
-            $"Position {offset:+0.00;-0.00} m    Angle {aimAngle:+0;-0} deg    Speed {speed:0.0} m/s", style);
+            $"Position {offset:+0.00;-0.00} m    Angle {aimAngle:+0;-0} deg    Speed {LaunchSpeed:0.0} m/s    Ball {WeightLabel}", style);
         GUI.Label(new Rect(10, 35, 900, 30),
-            "Arrows Left/Right move    J / L angle    Arrows Up/Down speed    Enter throw    R new game", style);
+            "Arrows Left/Right move    J / L angle    Arrows Up/Down speed    1/2/3 weight    Enter throw    R new game", style);
+        if (VRHeadTracking.Rig != null)
+            GUI.Label(new Rect(10, 60, 900, 30),
+                $"VR: grip near ball = grab (trigger = pull it to your hand), swing + let go = throw, A/X = weight, B/Y = new game    Last throw {LastThrowSpeed:0.0} m/s", style);
     }
 }

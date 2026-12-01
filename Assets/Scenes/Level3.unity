@@ -252,6 +252,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::FlyCamera
   speed: 3
   lookSensitivity: 0.1
+  scrollLookSensitivity: 0.5
 --- !u!81 &833600565
 AudioListener:
   m_ObjectHideFlags: 0
@@ -1128,6 +1129,24 @@ MonoBehaviour:
   offset: -0.35
   aimAngle: 10
   showAimLine: 1
+  weights:
+  - name: Light
+    mass: 4
+    color: {r: 0.3, g: 0.75, b: 1, a: 1}
+    material: {fileID: 0}
+  - name: Medium
+    mass: 12
+    color: {r: 0.2, g: 0.8, b: 0.3, a: 1}
+    material: {fileID: 0}
+  - name: Heavy
+    mass: 20
+    color: {r: 0.85, g: 0.2, b: 0.2, a: 1}
+    material: {fileID: 0}
+  weightIndex: 1
+  sameThrowEffort: 1
+  referenceMass: 5.5
+  maxHandSpeed: 10
+  throwStrength: 1
 --- !u!54 &1812857938
 Rigidbody:
   m_ObjectHideFlags: 0
