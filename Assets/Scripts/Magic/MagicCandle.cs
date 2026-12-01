@@ -41,7 +41,7 @@ public class MagicCandle : MonoBehaviour
     [ColorUsage(true, true)] public Color sparkleColor = new Color(0.7f, 0.5f, 1f, 1f);
 
     [Header("Light (costs performance in VR, use on a few candles only)")]
-    public bool lightOn = false;
+    public bool lightOn = true;
     [Range(0f, 5f)] public float lightIntensity = 0.8f;
     [Range(0.2f, 6f)] public float lightRange = 2f;
 
