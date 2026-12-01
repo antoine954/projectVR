@@ -65,6 +65,12 @@ public class LevelStage : MonoBehaviour
     [Tooltip("Space left open around the track (and the player's piston) when the floor closes again, in metres.")]
     public float trenchMargin = 0.3f;
 
+    [Header("Second room (the Rift)")]
+    [Tooltip("The Rift level is played in the second hall. The whole stage, with the player, is carried there when it comes up, and back for any other level.")]
+    public bool riftInSecondRoom = true;
+    [Tooltip("Where the stage stands in the second hall (world position of the track start). The player's booth stands just behind it.")]
+    public Vector3 secondRoomStagePosition = new Vector3(23.36f, 0f, -2.5f);
+
     float floorY;
     GameObject currentTrack;
     BowlingGame game;
@@ -72,9 +78,16 @@ public class LevelStage : MonoBehaviour
     Material floorMaterial;
     bool hasFloor;
 
+    struct RoomFloor { public Renderer renderer; public Bounds bounds; public Material material; }
+    readonly List<RoomFloor> floors = new List<RoomFloor>();   // each hall's floor with its size (a switched-off floor cannot be measured)
+    Renderer hiddenFloor;                                      // the floor that the iris has replaced
+    Vector3 homePosition;                                      // where the stage stands in the first hall
+    ScreenBlink blink;
+
     void Awake()
     {
         floorY = transform.position.y;
+        homePosition = transform.position;
 
         // Our own BowlingGame, switched off until the first track is up (it needs a pin rack to start).
         // Creating it now also stops BowlingGame from adding itself to the room's pin rack.
@@ -151,28 +164,15 @@ public class LevelStage : MonoBehaviour
         var all = new List<GameObject>();
         foreach (var root in room.GetRootGameObjects()) Collect(root.transform, all);
 
-        // The room floor under the stage becomes the iris
-        Renderer floor = null;
+        // Remember every hall's floor with its size, then let the floor under the stage become the iris
         foreach (var go in all)
         {
             if (go.name != roomFloorName) continue;
             var r = go.GetComponent<Renderer>();
-            if (r == null) continue;
-            Bounds b = r.bounds;
-            if (transform.position.x >= b.min.x && transform.position.x <= b.max.x &&
-                transform.position.z >= b.min.z && transform.position.z <= b.max.z) { floor = r; break; }
+            if (r != null) floors.Add(new RoomFloor { renderer = r, bounds = r.bounds, material = r.sharedMaterial });
         }
-        if (floor != null)
-        {
-            Bounds b = floor.bounds;
-            floorY = b.max.y;
-            floorArea = new Rect(b.min.x, b.min.z, b.size.x, b.size.z);
-            floorMaterial = floor.sharedMaterial;
-            hasFloor = true;
-            if (iris != null) iris.Build(floorArea, floorY, floorMaterial);
-            floor.gameObject.SetActive(false);
-        }
-        else Debug.LogWarning("LevelStage: no '" + roomFloorName + "' found under the stage, keeping the iris as it is.");
+        if (!UseFloorUnder(transform.position))
+            Debug.LogWarning("LevelStage: no '" + roomFloorName + "' found under the stage, keeping the iris as it is.");
 
         foreach (var go in all)
             foreach (var n in hideInRoom)
@@ -193,6 +193,62 @@ public class LevelStage : MonoBehaviour
         foreach (Transform c in t) Collect(c, list);
     }
 
+    // The room floor under this position becomes the iris. The floor of the hall that the iris was in
+    // before gets switched back on. Returns false if no floor is under the position.
+    bool UseFloorUnder(Vector3 position)
+    {
+        foreach (var f in floors)
+        {
+            Bounds b = f.bounds;
+            if (position.x < b.min.x || position.x > b.max.x || position.z < b.min.z || position.z > b.max.z) continue;
+
+            if (hiddenFloor != null) hiddenFloor.gameObject.SetActive(true);
+            floorY = b.max.y;
+            floorArea = new Rect(b.min.x, b.min.z, b.size.x, b.size.z);
+            floorMaterial = f.material;
+            hasFloor = true;
+            if (iris != null) iris.Build(floorArea, floorY, floorMaterial);
+            f.renderer.gameObject.SetActive(false);
+            hiddenFloor = f.renderer;
+            return true;
+        }
+        return false;
+    }
+
+    // Carries the player to the other hall: the old track sinks away, the screen goes black, the stage
+    // (with the piston, booth, ball pedestal and the player) is moved there, the floor of that hall is opened
+    // for the new track, and the screen comes back.
+    IEnumerator CarryTo(Vector3 site)
+    {
+        GameObject leaving = currentTrack;
+        if (leaving != null)
+        {
+            PrepareToMove(leaving, true);
+            Vector3 sinkStart = leaving.transform.position;
+            yield return Animate(trackMoveTime, t => leaving.transform.position = sinkStart + Vector3.down * sinkDepth * Mathf.SmoothStep(0f, 1f, t));
+            Destroy(leaving);
+            currentTrack = null;
+        }
+
+        if (blink == null) blink = ScreenBlink.Create();
+        blink.Show(true);
+        yield return new WaitForSeconds(0.3f);
+
+        transform.position = new Vector3(site.x, transform.position.y, site.z);
+        if (UseFloorUnder(transform.position))
+        {
+            if (iris != null) iris.open = 1f;   // open, ready for the new track to rise
+            if (piston != null) piston.position = new Vector3(transform.position.x, floorY, transform.position.z);
+            if (ball != null)
+            {
+                ball.SetStartPosition(UsesPedestal ? booth.BallSpot : BallWaitPoint(floorY));
+                ball.ResetBall();
+            }
+        }
+        yield return new WaitForSeconds(0.3f);
+        blink.Show(false);
+    }
+
     // ------------------------------------------------------------------ level change
 
     IEnumerator ChangeLevel(int index)
@@ -204,15 +260,23 @@ public class LevelStage : MonoBehaviour
         // Leaving the track: stop a roll that is still rolling or being scored
         game.AbortRoll();
 
-        // Where the new track goes: its pin deck level with the floor
-        float startHeight = floorY - info.deckHeight;
-        Vector3 startPos = new Vector3(transform.position.x, startHeight, transform.position.z);
+        // Where this level is played: the Rift in the second hall, every other level in the first
+        bool isRift = info.GetComponentInChildren<RiftController>(true) != null;
+        Vector3 site = riftInSecondRoom && isRift ? secondRoomStagePosition : homePosition;
+        bool otherRoom = hasFloor && new Vector2(site.x - transform.position.x, site.z - transform.position.z).sqrMagnitude > 0.01f;
 
         // Ball back to the player and parked
         if (ball != null) ball.ResetBall();
 
         // 1. Open the floor
         if (iris != null && iris.open < 1f) yield return Animate(irisOpenTime, t => iris.open = t, iris.open);
+
+        // 1b. In the other hall: carry the player there first (the old track sinks away on the way)
+        if (otherRoom) yield return CarryTo(site);
+
+        // Where the new track goes: its pin deck level with the floor (of the hall the stage is in now)
+        float startHeight = floorY - info.deckHeight;
+        Vector3 startPos = new Vector3(transform.position.x, startHeight, transform.position.z);
 
         // 2. Old track sinks while the new one rises, and the piston moves to the new start height
         GameObject oldTrack = currentTrack;
