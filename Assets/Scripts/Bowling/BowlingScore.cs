@@ -1,137 +1,141 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// Pure ten-pin bowling scoring: 10 frames, strikes, spares, bonus rolls in the 10th frame.
+// Pure ten-pin bowling scoring on a short card: 5 frames, strikes, spares, bonus rolls in the last frame.
+// The Arena gives every level its own card.
 public class BowlingScore
 {
-    public const int Frames = 10;
+    public const int Frames = 5;
 
-    readonly List<int> rolls = new List<int>();
+    readonly List<int>[] frames = new List<int>[Frames];
 
-    public IReadOnlyList<int> Rolls => rolls;
+    public BowlingScore()
+    {
+        for (int f = 0; f < Frames; f++) frames[f] = new List<int>();
+    }
 
-    public void Reset() => rolls.Clear();
+    public void Reset()
+    {
+        foreach (var f in frames) f.Clear();
+    }
 
+    public int RollsIn(int frame) => frames[frame].Count;
+
+    // A roll in the first unfinished frame (a normal game played on one track).
     public void AddRoll(int pins)
     {
-        if (!IsGameOver) rolls.Add(Mathf.Clamp(pins, 0, 10));
+        int f = FirstUnfinished();
+        if (f >= 0) AddRoll(f, pins);
     }
 
-    public bool IsGameOver
+    public void AddRoll(int frame, int pins)
     {
-        get { GetPosition(out _, out _, out bool over); return over; }
+        if (!IsFrameComplete(frame)) frames[frame].Add(Mathf.Clamp(pins, 0, 10));
     }
 
-    // Where the NEXT roll goes: frame index (0-9) and roll index inside that frame.
+    // Every frame but the last: a strike, or two rolls. The last: two rolls, or three after a strike or a spare.
+    public bool IsFrameComplete(int frame)
+    {
+        var r = frames[frame];
+        if (frame < Frames - 1) return r.Count >= 2 || (r.Count == 1 && r[0] == 10);
+        if (r.Count < 2) return false;
+        return r.Count >= (r[0] == 10 || r[0] + r[1] == 10 ? 3 : 2);
+    }
+
+    int FirstUnfinished()
+    {
+        for (int f = 0; f < Frames; f++)
+            if (!IsFrameComplete(f)) return f;
+        return -1;
+    }
+
+    public bool IsGameOver => FirstUnfinished() < 0;
+
+    // Where the NEXT roll goes: frame index (0 to Frames-1) and roll index inside that frame.
     public void GetPosition(out int frame, out int rollInFrame, out bool gameOver)
     {
-        int i = 0;
-        frame = 0;
-        while (frame < Frames - 1)
-        {
-            if (i >= rolls.Count) { rollInFrame = 0; gameOver = false; return; }
-            if (rolls[i] == 10) { i++; frame++; continue; }
-            if (i + 1 >= rolls.Count) { rollInFrame = 1; gameOver = false; return; }
-            i += 2;
-            frame++;
-        }
-
-        int n = rolls.Count - i;
-        gameOver = n >= RollsAllowedInTenth(i);
-        rollInFrame = n;
-    }
-
-    int RollsAllowedInTenth(int start)
-    {
-        int n = rolls.Count - start;
-        if (n >= 1 && rolls[start] == 10) return 3;
-        if (n >= 2 && rolls[start] + rolls[start + 1] == 10) return 3;
-        return 2;
-    }
-
-    List<int> FrameStarts()
-    {
-        var starts = new List<int>();
-        int i = 0;
-        for (int f = 0; f < Frames && i < rolls.Count; f++)
-        {
-            starts.Add(i);
-            if (f < Frames - 1) i += rolls[i] == 10 ? 1 : 2;
-        }
-        return starts;
+        int f = FirstUnfinished();
+        gameOver = f < 0;
+        frame = gameOver ? Frames - 1 : f;
+        rollInFrame = frames[frame].Count;
     }
 
     // Marks to show in the small boxes of a frame ("X", "/", "-", digits).
-    // Frames 1-9 have 2 boxes, the 10th has 3.
+    // Every frame has 2 boxes, the last one has 3.
     public string[] Marks(int frame)
     {
         var marks = new string[frame == Frames - 1 ? 3 : 2];
         for (int k = 0; k < marks.Length; k++) marks[k] = "";
 
-        var starts = FrameStarts();
-        if (frame >= starts.Count) return marks;
-        int s = starts[frame];
-        int Count(int k) => s + k < rolls.Count ? 1 : 0;
-        int R(int k) => rolls[s + k];
+        var r = frames[frame];
+        if (r.Count == 0) return marks;
+        bool Has(int k) => k < r.Count;
 
         if (frame < Frames - 1)
         {
-            if (R(0) == 10) { marks[1] = "X"; return marks; }
-            marks[0] = M(R(0));
-            if (Count(1) == 1) marks[1] = R(0) + R(1) == 10 ? "/" : M(R(1));
+            if (r[0] == 10) { marks[1] = "X"; return marks; }
+            marks[0] = M(r[0]);
+            if (Has(1)) marks[1] = r[0] + r[1] == 10 ? "/" : M(r[1]);
             return marks;
         }
 
-        // 10th frame
-        marks[0] = R(0) == 10 ? "X" : M(R(0));
-        if (Count(1) == 1)
+        // Last frame
+        marks[0] = r[0] == 10 ? "X" : M(r[0]);
+        if (Has(1))
         {
-            if (R(0) == 10) marks[1] = R(1) == 10 ? "X" : M(R(1));
-            else marks[1] = R(0) + R(1) == 10 ? "/" : M(R(1));
+            if (r[0] == 10) marks[1] = r[1] == 10 ? "X" : M(r[1]);
+            else marks[1] = r[0] + r[1] == 10 ? "/" : M(r[1]);
         }
-        if (Count(2) == 1)
+        if (Has(2))
         {
-            if (R(0) == 10 && R(1) != 10) marks[2] = R(1) + R(2) == 10 ? "/" : M(R(2));
-            else marks[2] = R(2) == 10 ? "X" : M(R(2));
+            if (r[0] == 10 && r[1] != 10) marks[2] = r[1] + r[2] == 10 ? "/" : M(r[2]);
+            else marks[2] = r[2] == 10 ? "X" : M(r[2]);
         }
         return marks;
     }
 
     static string M(int pins) => pins == 0 ? "-" : pins.ToString();
 
-    // Running total at the end of each frame; null while a bonus is still pending.
+    // The next 'count' rolls after a frame, taken from the frames that follow it in order.
+    // It stops at a frame that is not finished, so a gap in the card never lends rolls.
+    List<int> Following(int frame, int count)
+    {
+        var next = new List<int>();
+        for (int g = frame + 1; g < Frames && next.Count < count; g++)
+        {
+            foreach (int pins in frames[g])
+                if (next.Count < count) next.Add(pins);
+            if (!IsFrameComplete(g)) break;
+        }
+        return next;
+    }
+
+    // Running total at the end of each frame; null while the frame, or a bonus it needs, is missing.
     public int?[] CumulativeScores()
     {
         var cum = new int?[Frames];
-        var starts = FrameStarts();
         int total = 0;
-        for (int f = 0; f < starts.Count; f++)
+        for (int f = 0; f < Frames; f++)
         {
-            int i = starts[f];
-            if (f < Frames - 1)
+            if (!IsFrameComplete(f)) break;
+            var r = frames[f];
+            if (f == Frames - 1)
             {
-                if (rolls[i] == 10)
-                {
-                    if (i + 2 >= rolls.Count) break;
-                    total += 10 + rolls[i + 1] + rolls[i + 2];
-                }
-                else
-                {
-                    if (i + 1 >= rolls.Count) break;
-                    int sum = rolls[i] + rolls[i + 1];
-                    if (sum == 10)
-                    {
-                        if (i + 2 >= rolls.Count) break;
-                        total += 10 + rolls[i + 2];
-                    }
-                    else total += sum;
-                }
+                foreach (int pins in r) total += pins;
             }
-            else
+            else if (r[0] == 10)
             {
-                if (!IsGameOver) break;
-                for (int k = i; k < rolls.Count; k++) total += rolls[k];
+                var bonus = Following(f, 2);
+                if (bonus.Count < 2) break;
+                total += 10 + bonus[0] + bonus[1];
             }
+            else if (r[0] + r[1] == 10)
+            {
+                var bonus = Following(f, 1);
+                if (bonus.Count < 1) break;
+                total += 10 + bonus[0];
+            }
+            else total += r[0] + r[1];
             cum[f] = total;
         }
         return cum;

@@ -156,6 +156,10 @@ public class TestBall : MonoBehaviour
     public float maxHandSpeed = 10f;
     [Tooltip("Multiplies the hand speed. Raise it if throws feel weak in the simulator.")]
     public float throwStrength = 1f;
+    [Tooltip("Multiplies the ball's speed once it has left the hand, so an ordinary roll crosses the lane quickly.")]
+    public float releaseSpeedMultiplier = 3.5f;
+    [Tooltip("The ball never leaves the hand faster than this (m/s). Very fast balls can pass through pins and the lane.")]
+    public float maxBallSpeed = 20f;
 
     public bool CanBeGrabbed
     {
@@ -191,10 +195,13 @@ public class TestBall : MonoBehaviour
         float handSpeed = Mathf.Min(handVelocity.magnitude, maxHandSpeed) * throwStrength;
         float ballSpeed = sameThrowEffort && rb.mass > 0f ? handSpeed * Mathf.Sqrt(referenceMass / rb.mass) : handSpeed;
         Vector3 dir = handVelocity.sqrMagnitude > 1e-6f ? handVelocity.normalized : Vector3.zero;
-        LastThrowSpeed = ballSpeed;
 
         // Just let go without swinging: put the ball back instead of counting a roll.
-        if (ballSpeed < 0.3f) { ResetBall(); return; }
+        // (Checked before the release multiplier, so a drifting hand is not mistaken for a throw.)
+        if (ballSpeed < 0.3f) { LastThrowSpeed = ballSpeed; ResetBall(); return; }
+
+        ballSpeed = Mathf.Min(ballSpeed * releaseSpeedMultiplier, maxBallSpeed);
+        LastThrowSpeed = ballSpeed;
 
         launched = true;
         rb.isKinematic = false;

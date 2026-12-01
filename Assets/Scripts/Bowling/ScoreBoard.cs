@@ -40,7 +40,7 @@ public class ScoreBoard : MonoBehaviour
     {
         font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
 
-        float width = Pad * 2 + FrameW * 9 + TenthW + TotalW;
+        float width = Pad * 2 + FrameW * (BowlingScore.Frames - 1) + TenthW + TotalW;
         float height = Pad * 2 + HeaderH + MarksH + CumH + StatusH;
         var root = (RectTransform)transform;
         root.sizeDelta = new Vector2(width, height);

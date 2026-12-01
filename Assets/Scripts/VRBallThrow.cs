@@ -9,8 +9,10 @@ using UnityEngine.InputSystem;
 //   Trigger                pull the ball into your hand from anywhere
 //   Swing, release grip    throw: the hand's speed is the throwing effort, and
 //                          TestBall turns that into ball speed based on its weight
-//   A / X                  next ball weight
-//   B / Y                  reset ball and pins
+//   A (right hand)         next level
+//   X (left hand)          previous level
+//   Y (left hand)          restart this level (its frame is cleared, all 10 pins come back)
+//   B (right hand)         next ball weight
 //
 // Like VRHeadTracking it sets itself up; nothing to add to the scenes. It only does
 // something once VRHeadTracking has built the VR rig (headset or simulator running).
@@ -40,6 +42,7 @@ public class VRBallThrow : MonoBehaviour
     Hand[] hands;
     Hand holdingHand;
     TestBall ball;
+    LevelStage stage;
 
     void Awake()
     {
@@ -86,6 +89,7 @@ public class VRBallThrow : MonoBehaviour
         if (rig == null) { SetVisuals(false); return; }
         if (ball == null) ball = FindAnyObjectByType<TestBall>();
         if (ball == null) return;
+        if (stage == null) stage = FindAnyObjectByType<LevelStage>();
 
         foreach (var h in hands)
         {
@@ -99,8 +103,21 @@ public class VRBallThrow : MonoBehaviour
 
             UpdateVisual(h, rig);
 
-            if (h.secondary.WasPressedThisFrame()) { holdingHand = null; ball.ResetBallAndPins(); }
-            if (h.primary.WasPressedThisFrame()) ball.NextWeight();
+            // Left hand: X = previous level, Y = restart. Right hand: A = next level, B = next ball weight.
+            // (Without the Arena, in a single-track scene, A / X change the weight and B / Y reset the ball and pins.)
+            bool left = h.name == "LeftHand";
+            if (h.primary.WasPressedThisFrame())
+            {
+                if (stage == null) ball.NextWeight();
+                else if (left) stage.PreviousLevel();
+                else stage.NextLevel();
+            }
+            if (h.secondary.WasPressedThisFrame())
+            {
+                if (stage == null) { holdingHand = null; ball.ResetBallAndPins(); }
+                else if (left) stage.RestartLevel();
+                else ball.NextWeight();
+            }
 
             if (holdingHand == null && ball.CanBeGrabbed)
             {

@@ -47,6 +47,11 @@ public class PlayerBooth : MonoBehaviour
     public float overviewYaw = 90f;
     [Tooltip("Extra space around the track in the picture, in metres.")]
     public float overviewMargin = 0.6f;
+    [Tooltip("Film a clean copy of the level prefab instead of the real track, so the room, the iris floor and the trench are not in the picture.")]
+    public bool overviewShowsPrefabCopy = true;
+    [Tooltip("Where the copy is placed. Far from the Arena, so nothing else is in the picture.")]
+    public Vector3 overviewCopyOrigin = new Vector3(0f, 0f, 5000f);
+    public Color overviewBackground = new Color(0.07f, 0.09f, 0.15f);
 
     [Header("Ball camera (right screen)")]
     public Transform ball;
@@ -69,6 +74,7 @@ public class PlayerBooth : MonoBehaviour
     Text title;
     Vector3 followVel, lastBallPos, followDir = Vector3.forward;
     Transform pins;
+    GameObject overviewCopy;   // the clean copy of the level shown on the overview screen
     bool frozen;   // stopped near the pins
 
     float ScreenH => screenWidth * 9f / 16f;
@@ -192,6 +198,11 @@ public class PlayerBooth : MonoBehaviour
         if (!Application.isPlaying) return;
         FindScreens();
         overviewCam = MakeCamera("TrackOverviewCamera", screens[0], true);
+        if (overviewCam != null && overviewShowsPrefabCopy)
+        {
+            overviewCam.clearFlags = CameraClearFlags.SolidColor;
+            overviewCam.backgroundColor = overviewBackground;
+        }
         ballCam = MakeCamera("BallCamera", screens[2], false);
         if (ball != null) lastBallPos = ball.position;
         MakeTitle();
@@ -240,13 +251,50 @@ public class PlayerBooth : MonoBehaviour
         title.text = "";
     }
 
+    // A display-only copy of the level prefab for the overview screen, far from the Arena.
+    // Returns its bounds. The copy has no pins and no Rift controller, and its colliders are off.
+    // The track scripts stay: they build the track meshes when they start (the prefab does not
+    // hold them), and the moving obstacles keep moving, so the picture shows them.
+    Bounds MakeOverviewCopy(GameObject levelPrefab)
+    {
+        if (overviewCopy != null) Destroy(overviewCopy);
+
+        // Built under an inactive parent, at its final position, so nothing in the prefab starts
+        // (Awake, Start) before the parts that must not run have been removed.
+        var holder = new GameObject("TrackOverviewHolder");
+        holder.SetActive(false);
+        holder.transform.SetPositionAndRotation(overviewCopyOrigin, transform.rotation);
+        var copy = Instantiate(levelPrefab, holder.transform, false);
+        copy.name = "TrackOverviewCopy";
+
+        foreach (var script in copy.GetComponentsInChildren<MonoBehaviour>(true))
+            if (script is PinRack || script is PinSettleDetector || script is RiftController) DestroyImmediate(script);
+        foreach (var col in copy.GetComponentsInChildren<Collider>(true)) col.enabled = false;
+
+        copy.transform.SetParent(null, true);   // now it is active and starts, in place
+        Destroy(holder);
+        overviewCopy = copy;
+
+        bool any = false;
+        var bounds = new Bounds(overviewCopyOrigin, Vector3.zero);
+        foreach (var r in copy.GetComponentsInChildren<Renderer>())
+        {
+            if (r is LineRenderer || r is ParticleSystemRenderer) continue;
+            if (!any) { bounds = r.bounds; any = true; } else bounds.Encapsulate(r.bounds);
+        }
+        return bounds;
+    }
+
     // Called by LevelStage when a new track is in place. pinRack = the new track's pins.
-    public void OnLevelArrived(Bounds trackBounds, string levelName, Transform pinRack)
+    // levelPrefab = the level's prefab; the overview screen shows a clean copy of it.
+    public void OnLevelArrived(Bounds trackBounds, string levelName, Transform pinRack, GameObject levelPrefab = null)
     {
         pins = pinRack;
         frozen = false;
         if (title != null) title.text = levelName.ToUpperInvariant();
         if (overviewCam == null) return;
+
+        if (overviewShowsPrefabCopy && levelPrefab != null) trackBounds = MakeOverviewCopy(levelPrefab);
 
         Quaternion rot = Quaternion.Euler(overviewPitch, overviewYaw, 0f);
         Vector3 c = trackBounds.center, e = trackBounds.extents;
@@ -335,6 +383,7 @@ public class PlayerBooth : MonoBehaviour
 
     void OnDestroy()
     {
+        if (overviewCopy != null) Destroy(overviewCopy);
         foreach (var cam in new[] { overviewCam, ballCam })
             if (cam != null)
             {

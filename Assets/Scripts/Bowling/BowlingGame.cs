@@ -1,12 +1,19 @@
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-// Runs a 10-frame bowling game:
+// Runs a bowling card of 5 frames:
 //  - records the pins knocked down after each roll (from PinSettleDetector),
 //  - between the 1st and 2nd roll of a frame, removes the fallen pins and re-spots the standing ones,
 //  - re-racks all 10 pins after a strike, a spare, or the end of a frame,
 //  - sends the ball back and updates the scoreboard.
+//
+// Two ways to play:
+//  - one track, one card (any scene with a PinRack);
+//  - the Arena (LevelStage calls UseRack): every level has its own card. When its 5th frame is done the
+//    level is finished (LevelCompleted), and the result stays on the board until the level is restarted.
+//    The bonus track after the last scored level is practice and is not scored.
 public class BowlingGame : MonoBehaviour
 {
     public static BowlingGame Instance { get; private set; }
@@ -23,15 +30,35 @@ public class BowlingGame : MonoBehaviour
     public float boardDistance = 4f;
     [Tooltip("Height above the start position (m).")]
     public float boardHeight = 2f;
-    [Tooltip("1 pixel = this many metres. 0.0025 gives a board about 3.5 m wide.")]
-    public float boardScale = 0.0025f;
+    [Tooltip("1 pixel = this many metres. 0.0035 gives a board about 2.5 m wide.")]
+    public float boardScale = 0.0035f;
 
-    public BowlingScore Score { get; } = new BowlingScore();
-    public bool CanThrow => !busy && !Score.IsGameOver;
+    // The card of the level being played.
+    public BowlingScore Score { get; private set; } = new BowlingScore();
+    public bool CanThrow => !busy && (practice || !Score.IsGameOver);
+
+    // Arena: raised with the level index when a level's last frame has been scored.
+    public System.Action<int> LevelCompleted;
+
+    // Sum of the levels that are finished.
+    public int GrandTotal
+    {
+        get
+        {
+            int total = 0;
+            foreach (var card in cards.Values) if (card.IsGameOver) total += card.Total;
+            return total;
+        }
+    }
 
     ScoreBoard board;
     bool busy;
     int pinsStanding = 10;
+
+    // Arena only. levelIndex: -1 = a plain one-track game. cards: one per scored level.
+    int levelIndex = -1;
+    bool practice;
+    readonly Dictionary<int, BowlingScore> cards = new Dictionary<int, BowlingScore>();
 
     void Awake()
     {
@@ -64,52 +91,124 @@ public class BowlingGame : MonoBehaviour
 
         Vector3 pos = start + dir * boardDistance + Vector3.up * boardHeight;
         board = ScoreBoard.Create(pos, Quaternion.LookRotation(dir), boardScale);
-        board.Refresh(Score, "Frame 1 - Lancer 1");
+        board.Refresh(Score, StartMessage());
     }
 
     // Added for the Arena (LevelStage): a new track with its own pins has replaced the old one.
-    // The score is kept; the new track starts with a full rack of 10 pins.
-    public void UseRack(PinRack newRack)
+    // 'level' is the track's position in the level list; 'scored' is false for the practice track.
+    // A level that is finished keeps its card until it is restarted. A level that was left half played
+    // starts again with an empty card and a full rack of 10 pins.
+    public void UseRack(PinRack newRack, int level, bool scored)
     {
         Instance = this;   // the room scene may have created a second BowlingGame; this one is in charge
         rack = newRack;
         detector = newRack != null ? newRack.GetComponent<PinSettleDetector>() : null;
         pinsStanding = 10;
+        busy = false;
+
+        levelIndex = level;
+        practice = !scored;
+        if (practice)
+        {
+            Score = new BowlingScore();
+        }
+        else
+        {
+            if (!cards.TryGetValue(level, out var card)) { card = new BowlingScore(); cards[level] = card; }
+            if (!card.IsGameOver) card.Reset();
+            Score = card;
+        }
+        if (board != null) board.Refresh(Score, StartMessage());
     }
 
+    // Arena: the player is leaving this track. Stops a roll that is still being watched or scored.
+    public void AbortRoll()
+    {
+        StopAllCoroutines();
+        if (detector != null) detector.StopWatching();
+        busy = false;
+    }
+
+    // Arena: play this level again. Its card is emptied and all 10 pins come back.
+    public void RestartLevel()
+    {
+        StopAllCoroutines();
+        if (detector != null) detector.StopWatching();
+        StartCoroutine(ResetRoutine("On rejoue...", false));
+    }
+
+    // Everything from the start: in the Arena that also forgets the other levels.
     public void NewGame()
     {
         StopAllCoroutines();
         if (detector != null) detector.StopWatching();
-        StartCoroutine(NewGameRoutine());
+        StartCoroutine(ResetRoutine("Nouvelle partie...", true));
     }
 
-    IEnumerator NewGameRoutine()
+    IEnumerator ResetRoutine(string message, bool allLevels)
     {
         busy = true;
-        Score.Reset();
+        if (allLevels && levelIndex >= 0 && !practice)
+        {
+            cards.Clear();
+            Score = new BowlingScore();
+            cards[levelIndex] = Score;
+        }
+        else Score.Reset();
+
         GameEvents.OnBallReturn?.Invoke();
-        board.Refresh(Score, "Nouvelle partie...");
+        board.Refresh(Score, message);
         yield return rack.MagicReset(true, DeckY);
         pinsStanding = 10;
         busy = false;
-        board.Refresh(Score, "Frame 1 - Lancer 1");
+        board.Refresh(Score, StartMessage());
     }
 
     float DeckY => detector != null ? detector.deckY : rack.transform.position.y;
 
+    static string FrameText(int frame, int roll) =>
+        "Frame " + (frame + 1) + "/" + BowlingScore.Frames + " - Lancer " + (roll + 1);
+
+    string StartMessage()
+    {
+        if (practice) return "Niveau bonus - entrainement (pas de score)";
+        if (Score.IsGameOver) return DoneMessage();
+        Score.GetPosition(out int frame, out int roll, out _);
+        return FrameText(frame, roll);
+    }
+
+    string DoneMessage()
+    {
+        if (levelIndex < 0) return "Partie terminee ! Score : " + Score.Total + "  (R pour rejouer)";
+        return "Niveau termine ! Score : " + Score.Total + "   Total : " + GrandTotal + "   (A : suivant, Y : rejouer)";
+    }
+
     void HandlePinsSettled(int down)
     {
-        if (busy || Score.IsGameOver) return;
+        if (busy) return;
+        if (!practice && Score.IsGameOver) return;
         busy = true;
 
-        Score.GetPosition(out int frameBefore, out _, out _);
         int standingBefore = pinsStanding;
         down = Mathf.Clamp(down, 0, standingBefore);
-        Score.AddRoll(down);
         pinsStanding = standingBefore - down;
 
-        Score.GetPosition(out int frameAfter, out int rollAfter, out bool over);
+        // over: the card is full. Practice never ends: all 10 pins come back after every roll.
+        bool over, fullRack;
+        int frameAfter, rollAfter;
+        if (practice)
+        {
+            over = false;
+            fullRack = true;
+            frameAfter = rollAfter = 0;
+        }
+        else
+        {
+            Score.GetPosition(out int frameBefore, out _, out _);
+            Score.AddRoll(down);
+            Score.GetPosition(out frameAfter, out rollAfter, out over);
+            fullRack = over || pinsStanding == 0 || frameAfter != frameBefore;
+        }
 
         string msg;
         if (down == 10 && standingBefore == 10) msg = "STRIKE !";
@@ -118,7 +217,6 @@ public class BowlingGame : MonoBehaviour
         else msg = down + (down > 1 ? " quilles" : " quille");
         board.Refresh(Score, msg);
 
-        bool fullRack = over || pinsStanding == 0 || frameAfter != frameBefore;
         StartCoroutine(NextRoll(fullRack, over, frameAfter, rollAfter));
     }
 
@@ -128,8 +226,10 @@ public class BowlingGame : MonoBehaviour
 
         if (over)
         {
-            board.Refresh(Score, "Partie terminee ! Score : " + Score.Total + "  (R pour rejouer)");
+            if (levelIndex >= 0) GameEvents.OnBallReturn?.Invoke();
+            board.Refresh(Score, DoneMessage());
             busy = false;
+            if (levelIndex >= 0) LevelCompleted?.Invoke(levelIndex);
             yield break;
         }
 
@@ -139,7 +239,7 @@ public class BowlingGame : MonoBehaviour
         yield return rack.MagicReset(fullRack, DeckY);
         if (fullRack) pinsStanding = 10;
 
-        board.Refresh(Score, "Frame " + (frame + 1) + " - Lancer " + (roll + 1));
+        board.Refresh(Score, practice ? StartMessage() : FrameText(frame, roll));
         busy = false;
     }
 

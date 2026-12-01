@@ -45,9 +45,18 @@ public class LevelStage : MonoBehaviour
     public float irisOpenTime = 1.8f;
     public float pistonMoveTime = 2f;
 
+    [Header("Scoring")]
+    [Tooltip("Levels from the start of the list that are scored (one card of 5 frames each). Later ones are practice.")]
+    public int scoredLevels = 10;
+    [Tooltip("Move on to the next level by itself when the 5th frame of a level is done.")]
+    public bool autoAdvance = true;
+    [Tooltip("How long the finished card stays up before the next level starts, in seconds.")]
+    public float advanceDelay = 3f;
+
     [Header("Keys")]
     public Key nextKey = Key.N;
     public Key previousKey = Key.P;
+    public Key restartKey = Key.Y;
 
     public int CurrentIndex { get; private set; } = -1;
     public bool Busy { get; private set; } = true;
@@ -71,6 +80,7 @@ public class LevelStage : MonoBehaviour
         // Creating it now also stops BowlingGame from adding itself to the room's pin rack.
         game = gameObject.AddComponent<BowlingGame>();
         game.enabled = false;
+        game.LevelCompleted += OnLevelCompleted;
         if (ball != null) game.playerAnchor = ball.transform;
     }
 
@@ -86,6 +96,7 @@ public class LevelStage : MonoBehaviour
         if (kb == null || Busy) return;
         if (kb[nextKey].wasPressedThisFrame) NextLevel();
         if (kb[previousKey].wasPressedThisFrame) PreviousLevel();
+        if (kb[restartKey].wasPressedThisFrame) RestartLevel();
     }
 
     public void NextLevel()
@@ -96,6 +107,25 @@ public class LevelStage : MonoBehaviour
     public void PreviousLevel()
     {
         if (CanChange) StartCoroutine(ChangeLevel((CurrentIndex - 1 + levels.Count) % levels.Count));
+    }
+
+    // Play this level again: its card is emptied and all 10 pins come back.
+    public void RestartLevel()
+    {
+        if (!Busy && game.enabled) game.RestartLevel();
+    }
+
+    // The 5th frame of a level has been scored: after a short pause, on to the next level.
+    // The last scored level stays, so its result and the total remain on the board.
+    void OnLevelCompleted(int index)
+    {
+        if (autoAdvance && index < scoredLevels - 1) StartCoroutine(AdvanceAfterPause(index));
+    }
+
+    IEnumerator AdvanceAfterPause(int index)
+    {
+        yield return new WaitForSeconds(advanceDelay);
+        if (CurrentIndex == index && !Busy) NextLevel();   // not if the player has already moved on
     }
 
     // ------------------------------------------------------------------ room
@@ -169,6 +199,9 @@ public class LevelStage : MonoBehaviour
         Busy = true;
         var info = levels[index];
 
+        // Leaving the track: stop a roll that is still rolling or being scored
+        game.AbortRoll();
+
         // Where the new track goes: its pin deck level with the floor
         float startHeight = floorY - info.deckHeight;
         Vector3 startPos = new Vector3(transform.position.x, startHeight, transform.position.z);
@@ -217,7 +250,7 @@ public class LevelStage : MonoBehaviour
         if (booth != null)
         {
             var rack = newTrack.GetComponentInChildren<PinRack>();
-            booth.OnLevelArrived(TrackBounds(newTrack), info.levelName, rack != null ? rack.transform : null);
+            booth.OnLevelArrived(TrackBounds(newTrack), info.levelName, rack != null ? rack.transform : null, info.gameObject);
         }
 
         // 4. The floor closes again around the track, leaving a trench the track sits in
@@ -269,8 +302,8 @@ public class LevelStage : MonoBehaviour
         return new Vector3(transform.position.x, pistonTop + 0.11f, transform.position.z - 0.6f);
     }
 
-    // Changing track while a roll is being scored would pull the pins away from the game
-    bool CanChange => !Busy && levels.Count > 0 && (!game.enabled || game.CanThrow);
+    // Any time the stage is not already moving. A roll still being scored is stopped by ChangeLevel.
+    bool CanChange => !Busy && levels.Count > 0;
 
     // Before a track moves: its pins are switched off (they are physics objects and would be left behind),
     // and the Rift and moving obstacles are paused.
@@ -312,7 +345,7 @@ public class LevelStage : MonoBehaviour
             ball.ResetBall();
         }
 
-        game.UseRack(rack);
+        game.UseRack(rack, CurrentIndex, CurrentIndex < scoredLevels);   // each scored level has its own card
         if (!game.enabled) game.enabled = true;   // first track: the game starts now
     }
 
