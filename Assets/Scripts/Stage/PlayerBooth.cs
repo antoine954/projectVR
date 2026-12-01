@@ -68,7 +68,8 @@ public class PlayerBooth : MonoBehaviour
     public Vector2Int resolution = new Vector2Int(640, 360);
 
     Transform generated;
-    Transform[] screens = new Transform[4];   // 0 left (overview), 1 middle (score), 2 right (ball), 3 the controls (on the right side of the platform)
+    // NonSerialized: otherwise Unity restores the old 3-slot array after a script reload and screens[3] throws.
+    [System.NonSerialized] Transform[] screens = new Transform[4];   // 0 left (overview), 1 middle (score), 2 right (ball), 3 the controls (on the right side of the platform)
     Camera overviewCam, ballCam;
     ScoreBoard board;
     Text title;
@@ -96,6 +97,7 @@ public class PlayerBooth : MonoBehaviour
 
     void FindScreens()
     {
+        if (screens == null || screens.Length < 4) screens = new Transform[4];
         generated = transform.Find("Generated");
         if (generated == null) return;
         screens[0] = generated.Find("Screen_TrackView");
@@ -114,6 +116,7 @@ public class PlayerBooth : MonoBehaviour
 
     public void Rebuild()
     {
+        if (screens == null || screens.Length < 4) screens = new Transform[4];
         var old = transform.Find("Generated");
         if (old != null)
         {
