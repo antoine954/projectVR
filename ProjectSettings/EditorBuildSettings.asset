@@ -13,4 +13,6 @@ EditorBuildSettings:
     guid: d3f0fa7755683a64daed8d3bf2a31294
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
+    com.unity.xr.management.loader_settings: {fileID: 11400000, guid: 74971b14f7f037249a53d22afc5f4739, type: 2}
+    com.unity.xr.openxr.settings4: {fileID: 11400000, guid: 3f7a252c9cb610c49b320d998c55bc7c, type: 2}
   m_UseUCBPForAssetBundles: 0

@@ -31,7 +31,7 @@ public class Floatcube : MonoBehaviour
         positionInitiale = transform.position;
         rotationInitiale = transform.rotation;
 
-        // Décalages initiaux propres à chaque bougie
+        // Décalages initiaux propres à chaque cube
         phaseFlottement = Random.Range(0f, Mathf.PI * 2f);
         grainesRotation = new Vector3(
             Random.Range(0f, 1000f),
@@ -39,7 +39,7 @@ public class Floatcube : MonoBehaviour
             Random.Range(0f, 1000f)
         );
 
-        // Vitesses propres à chaque bougie pour décaler leurs cycles dans le temps
+        // Vitesses propres à chaque cube pour décaler leurs cycles dans le temps
         vitesseFlottementReelle = vitesseFlottement * Random.Range(1f - variationAleatoire, 1f + variationAleatoire);
         vitesseRotationReelle = vitesseRotation * Random.Range(1f - variationAleatoire, 1f + variationAleatoire);
     }
