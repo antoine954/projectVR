@@ -32,7 +32,9 @@ public class VRHeadTracking : MonoBehaviour
     // The rig created for the headset (null when no headset is active). Controller
     // positions are relative to it, just like the head.
     public static Transform Rig { get; private set; }
-    Vector3 sceneCameraPosition;
+    // Where the scene camera was placed, in the space of its parent. In the Arena the parent is the
+    // player's piston, which moves while the room loads, so a world position would go stale.
+    Vector3 sceneCameraLocal;
     InputAction positionAction, rotationAction, trackingStateAction;
 
     void Awake()
@@ -57,12 +59,17 @@ public class VRHeadTracking : MonoBehaviour
         // A real headset, or a simulated one (XR Device Simulator from the XR Interaction Toolkit).
         if (!XRSettings.isDeviceActive && InputSystem.GetDevice<XRHMD>() == null) return;
 
+        // Keep the camera we already follow. The Arena loads the room scene, which has a Main Camera
+        // of its own for a few frames before it is switched off, and Camera.main could pick that one.
+        if (trackedCamera != null && trackedCamera.isActiveAndEnabled) return;
+
         var cam = Camera.main;
-        if (cam == null || cam == trackedCamera) return;
+        if (cam == null) return;
         if (cam.transform.parent != null && cam.transform.parent.name == RigName) { trackedCamera = cam; return; }
 
         trackedCamera = cam;
-        sceneCameraPosition = cam.transform.position;
+        Transform camParent = cam.transform.parent;
+        sceneCameraLocal = camParent != null ? camParent.InverseTransformPoint(cam.transform.position) : cam.transform.position;
         SetUpRig(cam);
         StartCoroutine(UseStartPoseAsOrigin());
     }
@@ -135,6 +142,7 @@ public class VRHeadTracking : MonoBehaviour
     {
         if (rig == null || trackedCamera == null) return;
         Vector3 headOffset = trackedCamera.transform.position - rig.position;
-        rig.position = sceneCameraPosition - headOffset;
+        Vector3 sceneCamera = rig.parent != null ? rig.parent.TransformPoint(sceneCameraLocal) : sceneCameraLocal;
+        rig.position = sceneCamera - headOffset;
     }
 }
