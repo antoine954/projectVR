@@ -27,6 +27,24 @@ public class Pin : MonoBehaviour
         return tilt > tiltLimit || transform.position.y < deckY - 0.1f;
     }
 
+    // Sounds: pin against pin, and pin falling on the lane. The ball plays its own hit (BallAudio).
+    float lastSound = -10f;
+
+    void OnCollisionEnter(Collision c)
+    {
+        var audio = GameAudio.Instance;
+        if (audio == null) return;
+        float speed = c.relativeVelocity.magnitude;
+        if (speed < 0.4f || Time.time - lastSound < 0.06f) return;
+        if (c.collider.GetComponentInParent<TestBall>() != null) return;
+        var other = c.collider.GetComponentInParent<Pin>();
+        if (other != null && other.GetInstanceID() < GetInstanceID()) return;   // one sound per pair of pins
+        lastSound = Time.time;
+        Vector3 p = c.contactCount > 0 ? c.GetContact(0).point : transform.position;
+        if (other != null) audio.PinHitPin(p, speed);
+        else audio.PinHitGround(p, speed);
+    }
+
     public bool IsStill()
     {
         return rb.linearVelocity.sqrMagnitude < 0.0025f
