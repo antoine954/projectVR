@@ -231,6 +231,7 @@ public class TestBall : MonoBehaviour
         heldRotationSet = false;
         launched = false;   // picking a dropped ball back up cancels that drop
         rb.isKinematic = true;
+        GameEvents.OnBallGrabbed?.Invoke(transform.position);
     }
 
     public void MoveWithHand(Vector3 position)
