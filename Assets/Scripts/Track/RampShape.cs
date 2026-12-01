@@ -61,11 +61,11 @@ public class RampShape : MonoBehaviour
         }
 
         var tm = new TrackMesh();
-        tm.AddSweep(frames, i => new Vector4(-halfWidth[i], halfWidth[i], -0.1f, 0f));
+        tm.AddSweep(frames, i => new Vector4(-halfWidth[i], halfWidth[i], -0.1f, 0f), TrackMesh.Body, TrackMesh.RollingSurface);
         if (wallHeight > 0f)
         {
-            tm.AddSweep(frames, i => new Vector4(-halfWidth[i] - 0.05f, -halfWidth[i], 0f, wallHeight));
-            tm.AddSweep(frames, i => new Vector4(halfWidth[i], halfWidth[i] + 0.05f, 0f, wallHeight));
+            tm.AddSweep(frames, i => new Vector4(-halfWidth[i] - 0.05f, -halfWidth[i], 0f, wallHeight), TrackMesh.Body);
+            tm.AddSweep(frames, i => new Vector4(halfWidth[i], halfWidth[i] + 0.05f, 0f, wallHeight), TrackMesh.Body);
         }
         TrackMesh.Apply(gameObject, ref mesh, tm.ToMesh(name));
     }

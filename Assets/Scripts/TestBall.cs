@@ -155,6 +155,7 @@ public class TestBall : MonoBehaviour
         var game = BowlingGame.Instance;
         if (game != null && !game.CanThrow) return;
         if (rack == null) return;   // no track yet (Arena: the first track is still coming up)
+        if (hasLaunchPosition) transform.position = launchPosition + Vector3.right * offset;   // the ball waits on the pedestal; a keyboard throw starts at the track
         launched = true;
         rb.isKinematic = false;
         rb.linearVelocity = AimDirection * LaunchSpeed + Vector3.right * sidewaysSpeed;
@@ -320,6 +321,15 @@ public class TestBall : MonoBehaviour
 
     // Moves the spot the ball is thrown from. Used by LevelStage when a new track comes up
     // and the player's platform moves to its start height.
+    // Where a keyboard throw (Enter) starts, when the ball waits somewhere else (the Arena's pedestal).
+    Vector3 launchPosition;
+    bool hasLaunchPosition;
+    public void SetKeyboardLaunchPosition(Vector3 position)
+    {
+        launchPosition = position;
+        hasLaunchPosition = true;
+    }
+
     public void SetStartPosition(Vector3 position)
     {
         startPos = position;

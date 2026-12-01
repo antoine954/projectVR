@@ -51,7 +51,21 @@ public class PlayerBooth : MonoBehaviour
     public bool overviewShowsPrefabCopy = true;
     [Tooltip("Where the copy is placed. Far from the Arena, so nothing else is in the picture.")]
     public Vector3 overviewCopyOrigin = new Vector3(0f, 0f, 5000f);
-    public Color overviewBackground = new Color(0.07f, 0.09f, 0.15f);
+    [Tooltip("Draw the copy with flat, unlit materials (same colours and textures). The Arena is dark and the copy is far from its lights, so lit materials would come out black.")]
+    public bool overviewUnlit = true;
+    [Tooltip("Makes the unlit colours a little lighter, since they get no light.")]
+    [Range(1f, 2f)] public float overviewBrightness = 1.3f;
+    [Tooltip("Colour behind the track on the overview screen. Mid-tone, so both the wood and the white plastic stand out.")]
+    public Color overviewBackdrop = new Color(0.30f, 0.36f, 0.46f);
+
+    [Header("Ball pedestal (left side, under the screens)")]
+    [Tooltip("The ball waits on a pedestal beside the player, at hand height, instead of at the start of the track.")]
+    public bool ballPedestal = true;
+    [Tooltip("Where the pedestal stands on the platform: x (left is negative) and z, in metres. The platform top is height 0.")]
+    public Vector2 pedestalPosition = new Vector2(-0.7f, -1.3f);
+    [Tooltip("Height of the pedestal top above the platform, in metres.")]
+    public float pedestalHeight = 0.95f;
+    public float pedestalRadius = 0.17f;
 
     [Header("Ball camera (right screen)")]
     public Transform ball;
@@ -75,6 +89,7 @@ public class PlayerBooth : MonoBehaviour
     Vector3 followVel, lastBallPos, followDir = Vector3.forward;
     Transform pins;
     GameObject overviewCopy;   // the clean copy of the level shown on the overview screen
+    readonly System.Collections.Generic.List<Material> overviewMaterials = new System.Collections.Generic.List<Material>();
     bool frozen;   // stopped near the pins
 
     float ScreenH => screenWidth * 9f / 16f;
@@ -104,6 +119,51 @@ public class PlayerBooth : MonoBehaviour
         // The controls screen was added later: build it into a booth that was generated without it
         screens[3] = generated.Find("Screen_Controls");
         if (screens[3] == null) screens[3] = ControlsScreen();
+        // The pedestal was added later too
+        if (ballPedestal && generated.Find("Pedestal") == null) Pedestal();
+    }
+
+    // Where the ball waits: on top of the pedestal. A world position, so it moves with the piston.
+    public Vector3 BallSpot
+    {
+        get
+        {
+            var testBall = ball != null ? ball.GetComponent<TestBall>() : null;
+            float radius = testBall != null ? testBall.Radius : 0.108f;
+            return transform.TransformPoint(new Vector3(pedestalPosition.x, pedestalHeight + radius, pedestalPosition.y));
+        }
+    }
+
+    // A short column with a round plate on top, where the ball waits
+    Transform Pedestal()
+    {
+        var root = new GameObject("Pedestal").transform;
+        root.SetParent(generated, false);
+        root.localPosition = new Vector3(pedestalPosition.x, 0f, pedestalPosition.y);
+
+        const float plate = 0.05f;
+        float column = Mathf.Max(0.1f, pedestalHeight - plate);
+
+        var stem = GameObject.CreatePrimitive(PrimitiveType.Cylinder);   // a cylinder primitive is 2 m tall, 1 m wide
+        stem.name = "Column";
+        stem.transform.SetParent(root, false);
+        stem.transform.localPosition = new Vector3(0f, column / 2f, 0f);
+        stem.transform.localScale = new Vector3(pedestalRadius * 1.2f, column / 2f, pedestalRadius * 1.2f);
+        DestroyCollider(stem);
+
+        var top = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        top.name = "Plate";
+        top.transform.SetParent(root, false);
+        top.transform.localPosition = new Vector3(0f, pedestalHeight - plate / 2f, 0f);
+        top.transform.localScale = new Vector3(pedestalRadius * 2f, plate / 2f, pedestalRadius * 2f);
+        DestroyCollider(top);
+
+        if (metal != null)
+        {
+            stem.GetComponent<MeshRenderer>().sharedMaterial = metal;
+            top.GetComponent<MeshRenderer>().sharedMaterial = metal;
+        }
+        return root;
     }
 
     // On the right side of the platform, same style as the three screens on the left
@@ -150,6 +210,7 @@ public class PlayerBooth : MonoBehaviour
         screens[1] = Screen("Screen_Score", new Vector3(x, screenHeight, midZ));
         screens[2] = Screen("Screen_BallCam", new Vector3(x, screenHeight, midZ + step));
         screens[3] = ControlsScreen();
+        if (ballPedestal) Pedestal();
     }
 
     Transform Rod(string name, Vector3 a, Vector3 b, float radius, Material mat)
@@ -211,7 +272,7 @@ public class PlayerBooth : MonoBehaviour
         if (overviewCam != null && overviewShowsPrefabCopy)
         {
             overviewCam.clearFlags = CameraClearFlags.SolidColor;
-            overviewCam.backgroundColor = overviewBackground;
+            overviewCam.backgroundColor = overviewBackdrop;
         }
         ballCam = MakeCamera("BallCamera", screens[2], false);
         if (ball != null) lastBallPos = ball.position;
@@ -262,6 +323,49 @@ public class PlayerBooth : MonoBehaviour
         title.text = "";
     }
 
+    // Swaps every material of the copy for a flat, unlit one with the same colour and texture, so the
+    // overview screen shows the track however dark the Arena is. The shader is the one of the booth's
+    // own screen material, which is certain to be in a build.
+    void MakeOverviewUnlit(GameObject copy)
+    {
+        foreach (var m in overviewMaterials) if (m != null) Destroy(m);
+        overviewMaterials.Clear();
+
+        Shader shader = displayMaterial != null ? displayMaterial.shader : Shader.Find("Universal Render Pipeline/Unlit");
+        if (shader == null) return;
+
+        var made = new System.Collections.Generic.Dictionary<Material, Material>();
+        foreach (var r in copy.GetComponentsInChildren<Renderer>())
+        {
+            if (r is LineRenderer || r is ParticleSystemRenderer) continue;
+            var from = r.sharedMaterials;
+            var to = new Material[from.Length];
+            for (int i = 0; i < from.Length; i++)
+            {
+                var source = from[i];
+                if (source == null) continue;
+                if (!made.TryGetValue(source, out var flat))
+                {
+                    flat = new Material(shader) { name = source.name + " (overview)" };
+                    Color c = source.HasProperty("_BaseColor") ? source.GetColor("_BaseColor") : Color.white;
+                    flat.SetColor("_BaseColor", new Color(Mathf.Min(1f, c.r * overviewBrightness),
+                                                          Mathf.Min(1f, c.g * overviewBrightness),
+                                                          Mathf.Min(1f, c.b * overviewBrightness), 1f));
+                    if (source.HasProperty("_BaseMap"))
+                    {
+                        flat.SetTexture("_BaseMap", source.GetTexture("_BaseMap"));
+                        flat.SetTextureScale("_BaseMap", source.GetTextureScale("_BaseMap"));
+                        flat.SetTextureOffset("_BaseMap", source.GetTextureOffset("_BaseMap"));
+                    }
+                    made[source] = flat;
+                    overviewMaterials.Add(flat);
+                }
+                to[i] = flat;
+            }
+            r.sharedMaterials = to;
+        }
+    }
+
     // A display-only copy of the level prefab for the overview screen, far from the Arena.
     // Returns its bounds. The copy has no pins and no Rift controller, and its colliders are off.
     // The track scripts stay: they build the track meshes when they start (the prefab does not
@@ -285,6 +389,7 @@ public class PlayerBooth : MonoBehaviour
         copy.transform.SetParent(null, true);   // now it is active and starts, in place
         Destroy(holder);
         overviewCopy = copy;
+        if (overviewUnlit) MakeOverviewUnlit(copy);
 
         bool any = false;
         var bounds = new Bounds(overviewCopyOrigin, Vector3.zero);
@@ -395,6 +500,7 @@ public class PlayerBooth : MonoBehaviour
     void OnDestroy()
     {
         if (overviewCopy != null) Destroy(overviewCopy);
+        foreach (var m in overviewMaterials) if (m != null) Destroy(m);
         foreach (var cam in new[] { overviewCam, ballCam })
             if (cam != null)
             {

@@ -96,7 +96,7 @@ public class ArcLane : MonoBehaviour
             across.Add(f);
             zs.Add(new Vector2(StartZ(x), EndZ(x)));
         }
-        tm.AddSweep(across, i => new Vector4(zs[i].x, zs[i].y, -FloorThickness, 0f));
+        tm.AddSweep(across, i => new Vector4(zs[i].x, zs[i].y, -FloorThickness, 0f), TrackMesh.Body, TrackMesh.RollingSurface);
 
         // Side walls, cut so they never stick out past a rounded end
         foreach (float side in new[] { -1f, 1f })
@@ -115,7 +115,7 @@ public class ArcLane : MonoBehaviour
                 f.up = Vector3.up;
                 along.Add(f);
             }
-            tm.AddSweep(along, Mathf.Min(xa, xb), Mathf.Max(xa, xb), 0f, wallHeight);
+            tm.AddSweep(along, Mathf.Min(xa, xb), Mathf.Max(xa, xb), 0f, wallHeight, TrackMesh.Body);
         }
 
         TrackMesh.Apply(gameObject, ref mesh, tm.ToMesh(name));

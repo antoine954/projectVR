@@ -102,9 +102,9 @@ public class TrackPath : MonoBehaviour
         }
 
         var tm = new TrackMesh();
-        tm.AddSweep(frames, i => new Vector4(-half[i], half[i], -0.1f, 0f));                         // floor
-        if (leftWall) tm.AddSweep(frames, i => new Vector4(-half[i] - 0.05f, -half[i], 0f, wallHeight));   // left wall
-        if (rightWall) tm.AddSweep(frames, i => new Vector4(half[i], half[i] + 0.05f, 0f, wallHeight));    // right wall
+        tm.AddSweep(frames, i => new Vector4(-half[i], half[i], -0.1f, 0f), TrackMesh.Body, TrackMesh.RollingSurface);   // floor
+        if (leftWall) tm.AddSweep(frames, i => new Vector4(-half[i] - 0.05f, -half[i], 0f, wallHeight), TrackMesh.Body);   // left wall
+        if (rightWall) tm.AddSweep(frames, i => new Vector4(half[i], half[i] + 0.05f, 0f, wallHeight), TrackMesh.Body);    // right wall
         TrackMesh.Apply(gameObject, ref mesh, tm.ToMesh(name));
     }
 

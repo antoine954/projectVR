@@ -237,7 +237,7 @@ public class LevelStage : MonoBehaviour
                 piston.position = new Vector3(p.x, pistonY, p.z);
             }
             // The ball rides on the piston while the tracks move
-            if (ball != null) ball.SetStartPosition(BallWaitPoint(pistonY));
+            if (ball != null) ball.SetStartPosition(UsesPedestal ? booth.BallSpot : BallWaitPoint(pistonY));
         });
 
         if (oldTrack != null) Destroy(oldTrack);
@@ -296,7 +296,9 @@ public class LevelStage : MonoBehaviour
         return result;
     }
 
-    // Where the ball waits on top of the piston while the tracks are moving
+    bool UsesPedestal => booth != null && booth.ballPedestal;
+
+    // Where the ball waits on top of the piston while the tracks are moving (when there is no pedestal)
     Vector3 BallWaitPoint(float pistonTop)
     {
         return new Vector3(transform.position.x, pistonTop + 0.11f, transform.position.z - 0.6f);
@@ -341,7 +343,10 @@ public class LevelStage : MonoBehaviour
             ball.offset = info.ballOffset;
             ball.aimAngle = info.ballAngle;
             ball.speed = info.ballSpeed;
-            ball.SetStartPosition(track.transform.TransformPoint(info.ballStart));
+            // The ball waits on the booth's pedestal, at hand height. A keyboard throw still starts at the track.
+            Vector3 trackStart = track.transform.TransformPoint(info.ballStart);
+            ball.SetStartPosition(UsesPedestal ? booth.BallSpot : trackStart);
+            ball.SetKeyboardLaunchPosition(trackStart);
             ball.ResetBall();
         }
 

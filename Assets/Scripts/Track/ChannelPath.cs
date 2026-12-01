@@ -149,7 +149,7 @@ public class ChannelPath : MonoBehaviour
         }
 
         var tm = new TrackMesh();
-        tm.AddProfileSweep(frames, i => Profile(i, R), i => Profile(i, R + t), i => new Vector2(0f, R));
+        tm.AddProfileSweep(frames, i => Profile(i, R), i => Profile(i, R + t), i => new Vector2(0f, R), TrackMesh.Body, TrackMesh.RollingSurface);
         TrackMesh.Apply(gameObject, ref mesh, tm.ToMesh(name));
 
         MovePinDeck();
