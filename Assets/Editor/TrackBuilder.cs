@@ -16,6 +16,7 @@ using UnityEngine;
 // Menu  Bowling > Build Level 8 Scene
 // Menu  Bowling > Build Level 9 Scene
 // Menu  Bowling > Build Level 10 Scene
+// Menu  Bowling > Build Bonus Level (The Rift)
 public static class TrackBuilder
 {
     const string TrackFolder = "Assets/Prefabs/Track";
@@ -706,6 +707,33 @@ public static class TrackBuilder
         go.AddComponent<MeshFilter>().sharedMesh = mesh;
         go.AddComponent<MeshRenderer>().sharedMaterial = mat;
         go.AddComponent<MeshCollider>().sharedMesh = mesh;
+    }
+
+    // Bonus level, The Rift. Looks like a plain 14 m lane. Portals and the magic ride are run by RiftController.
+    [MenuItem("Bowling/Build Bonus Level (The Rift)")]
+    public static void BuildRift()
+    {
+        string path = "Assets/Scenes/LevelBonus_Rift.unity";
+        if (!PrepareNewScene(path)) return;
+
+        var track = new GameObject("Track").transform;
+        var lane = AddShape<TrackPath>("TrackPath", track, Vector3.zero, LoadTrackMaterial());
+        lane.sections = new List<TrackPath.Section> { new TrackPath.Section(14f + DeckOverlap, 0f) };
+        lane.Rebuild();
+
+        Vector3 deckStart = lane.transform.TransformPoint(lane.EndLocal) - new Vector3(0f, 0f, DeckOverlap);
+        AddDeckBallAndCamera(track, deckStart, 0f, 0f, 6f);
+
+        var riftGo = new GameObject("Rift");
+        riftGo.transform.SetParent(track, false);
+        var rift = riftGo.AddComponent<RiftController>();
+        var ball = GameObject.Find("Ball");
+        if (ball != null) rift.ball = ball.GetComponent<Rigidbody>();
+
+        // Pull the camera back and up a little so the whole ride is visible
+        var cam = GameObject.Find("Main Camera");
+        if (cam != null) cam.transform.SetPositionAndRotation(new Vector3(0f, 2.2f, -4f), Quaternion.Euler(12f, 0f, 0f));
+        Finish(path);
     }
 
     // ------------------------------------------------------------------ helpers
