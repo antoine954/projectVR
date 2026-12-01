@@ -1099,7 +1099,7 @@ MonoBehaviour:
   referenceMass: 5.5
   maxHandSpeed: 10
   throwStrength: 1
-  releaseSpeedMultiplier: 1.5
+  releaseSpeedMultiplier: 2
   boostMultiplier: 3.5
   maxBallSpeed: 20
   commitDistance: 1.5

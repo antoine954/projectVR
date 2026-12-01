@@ -172,7 +172,7 @@ public class TestBall : MonoBehaviour
     public float throwStrength = 1f;
     [Tooltip("Multiplies the ball's speed once it has left the hand, so an ordinary roll crosses the lane quickly. " +
              "Changed in the game with the right thumbstick (VR) or [ and ] (keyboard).")]
-    public float releaseSpeedMultiplier = 1.5f;
+    public float releaseSpeedMultiplier = 2f;
     public const float SpeedMultiplierStep = 0.25f;
     [Tooltip("BOOST: while it is on, throws use this multiplier instead of the one above. " +
              "Toggled with a click of the right thumbstick (VR) or B (keyboard).")]
