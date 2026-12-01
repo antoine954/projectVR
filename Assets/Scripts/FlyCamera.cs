@@ -2,16 +2,20 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 // Free camera for testing in the Game view.
-//   Middle mouse + move    look around
+//   Two-finger scroll      look around (trackpad)
+//   Middle mouse + move    look around (mouse)
 //   W / S                  move forward / back in the direction you face, staying level
 //   A / D                  move left / right relative to the direction you face, staying level
 //   Space / Left Shift     move straight up / down
 //   Hold Left Ctrl         move 3 times faster
-//   Mouse wheel            change the move speed
+//   Q / E                  lower / raise the move speed
 public class FlyCamera : MonoBehaviour
 {
     public float speed = 3f;
     public float lookSensitivity = 0.1f;
+    public float scrollLookSensitivity = 0.15f;
+    public bool invertScrollX;
+    public bool invertScrollY;
     public float fastMultiplier = 3f;
 
     float yaw;
@@ -38,11 +42,20 @@ public class FlyCamera : MonoBehaviour
             pitch = Mathf.Clamp(pitch, -85f, 85f);
         }
 
+        // Two-finger trackpad scroll also looks around
+        Vector2 scroll = mouse.scroll.ReadValue();
+        if (scroll != Vector2.zero)
+        {
+            yaw += scroll.x * scrollLookSensitivity * (invertScrollX ? -1f : 1f);
+            pitch -= scroll.y * scrollLookSensitivity * (invertScrollY ? -1f : 1f);
+            pitch = Mathf.Clamp(pitch, -85f, 85f);
+        }
+
         transform.rotation = Quaternion.Euler(pitch, yaw, 0f);
 
-        // Mouse wheel changes the move speed
-        float scroll = mouse.scroll.ReadValue().y;
-        if (Mathf.Abs(scroll) > 0.01f) speed = Mathf.Clamp(speed * (scroll > 0f ? 1.2f : 1f / 1.2f), 0.5f, 30f);
+        // Q / E change the move speed
+        if (kb.eKey.isPressed) speed = Mathf.Clamp(speed * (1f + Time.deltaTime), 0.5f, 30f);
+        if (kb.qKey.isPressed) speed = Mathf.Clamp(speed / (1f + Time.deltaTime), 0.5f, 30f);
 
         // WASD follows the direction you face, but stays level (no height change).
         // Height only changes with Space and Left Shift.

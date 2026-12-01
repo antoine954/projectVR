@@ -240,6 +240,13 @@ public class LevelStage : MonoBehaviour
         return Rect.MinMaxRect(xMin - trenchMargin, zMin - trenchMargin, xMax + trenchMargin, zMax + trenchMargin);
     }
 
+    // For the editor preview: the same trench, with the floor height given because LoadRoom has not run.
+    public Rect PreviewTrench(GameObject track, float groundY)
+    {
+        floorY = groundY;
+        return TrenchAround(track);
+    }
+
     // The visible track (without pit catchers, the turntable pillar and other deep parts).
     Bounds TrackBounds(GameObject track)
     {

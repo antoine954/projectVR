@@ -5,10 +5,13 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 
 // Inspector for LevelStage with a preview, so the Arena can be seen without pressing Play.
-//   Show Room + Level   opens the room scene next to the Arena and shows the chosen level in place
-//   Hide Preview        removes the level and closes the room scene again
-// The preview level is never saved into the Arena, and the preview is closed automatically
-// when you press Play (the game loads the room by itself).
+//   Show Room + Level   opens the room scene next to the Arena and shows the chosen level in place,
+//                       with its pins, the iris floor closed around it (the room's own floor hidden)
+//                       and the ball at its start
+//   Hide Preview        removes the level and the iris blades, and closes the room scene again
+// The preview level, pins and iris blades are never saved into the Arena, and the preview is closed
+// automatically when you press Play (the game loads the room by itself).
+// Not shown here: the trapdoor floor, the Rift's generated track and the overview screen framing.
 [CustomEditor(typeof(LevelStage))]
 public class LevelStageEditor : Editor
 {
@@ -61,6 +64,7 @@ public class LevelStageEditor : Editor
 
         // Floor height under the stage, and hide (in the Scene view only) what the game switches off
         float floorY = stage.transform.position.y;
+        Renderer floor = null;
         foreach (var root in room.GetRootGameObjects())
             foreach (var t in root.GetComponentsInChildren<Transform>(true))
             {
@@ -71,18 +75,37 @@ public class LevelStageEditor : Editor
                 if (r == null) continue;
                 Bounds b = r.bounds;
                 Vector3 p = stage.transform.position;
-                if (p.x >= b.min.x && p.x <= b.max.x && p.z >= b.min.z && p.z <= b.max.z) floorY = b.max.y;
+                if (p.x >= b.min.x && p.x <= b.max.x && p.z >= b.min.z && p.z <= b.max.z) { floorY = b.max.y; floor = r; }
             }
 
         // The level, placed exactly where the game will put it (pin deck level with the floor)
-        if (preview != null) DestroyImmediate(preview);
+        RemovePreviews(stage.gameObject.scene);
         float startHeight = floorY - info.deckHeight;
         preview = (GameObject)PrefabUtility.InstantiatePrefab(info.gameObject, stage.gameObject.scene);
         preview.name = "PREVIEW " + info.levelName;
         preview.transform.SetPositionAndRotation(
             new Vector3(stage.transform.position.x, startHeight, stage.transform.position.z), stage.transform.rotation);
+
+        // Pins on their spots (the game spawns them when the rack starts)
+        foreach (var rack in preview.GetComponentsInChildren<PinRack>(true))
+            if (rack.pinPrefab != null) rack.SpawnPins();
+
+        // The iris floor, closed around the track, in place of the room's own floor
+        if (stage.iris != null && floor != null)
+        {
+            Bounds fb = floor.bounds;
+            Undo.RecordObject(stage.iris, "Preview level");
+            Undo.RecordObject(stage.iris.transform, "Preview level");
+            stage.iris.open = 0f;
+            stage.iris.Build(new Rect(fb.min.x, fb.min.z, fb.size.x, fb.size.z), floorY, floor.sharedMaterial,
+                stage.PreviewTrench(preview, floorY));
+            SceneVisibilityManager.instance.Hide(floor.gameObject, true);
+        }
+
         foreach (var t in preview.GetComponentsInChildren<Transform>(true))
             t.gameObject.hideFlags = HideFlags.DontSave;   // never saved into the Arena
+        if (stage.iris != null)
+            foreach (Transform blade in stage.iris.transform) blade.gameObject.hideFlags = HideFlags.DontSave;
 
         // Piston at the level's start height, so the booth and screens are where they will be
         if (stage.piston != null)
@@ -91,16 +114,35 @@ public class LevelStageEditor : Editor
             var pp = stage.piston.position;
             stage.piston.position = new Vector3(pp.x, startHeight, pp.z);
         }
+
+        // Ball at the level's start
+        if (stage.ball != null)
+        {
+            Undo.RecordObject(stage.ball.transform, "Preview level");
+            stage.ball.transform.position = preview.transform.TransformPoint(info.ballStart);
+        }
         SceneView.RepaintAll();
+    }
+
+    // Removes the preview level, including one left over from before the scripts reloaded.
+    static void RemovePreviews(Scene scene)
+    {
+        if (preview != null) DestroyImmediate(preview);
+        preview = null;
+        foreach (var root in scene.GetRootGameObjects())
+            if (root.name.StartsWith("PREVIEW ")) DestroyImmediate(root);
     }
 
     static void HidePreview()
     {
-        if (preview != null) DestroyImmediate(preview);
-        preview = null;
-
         var stage = Object.FindAnyObjectByType<LevelStage>();
-        if (stage == null) return;
+        if (stage == null) { RemovePreviews(SceneManager.GetActiveScene()); return; }
+        RemovePreviews(stage.gameObject.scene);
+        if (stage.iris != null)
+            for (int i = stage.iris.transform.childCount - 1; i >= 0; i--)
+                if (stage.iris.transform.GetChild(i).name.StartsWith("Blade"))
+                    DestroyImmediate(stage.iris.transform.GetChild(i).gameObject);
+
         Scene room = SceneManager.GetSceneByPath(stage.roomScenePath);
         if (!room.isLoaded || SceneManager.sceneCount < 2) return;
         // Ask before closing if something in the room was changed by hand

@@ -5,6 +5,8 @@ using UnityEngine;
 // Build() cuts a rectangle (the room's floor) into wedge-shaped blades around its centre.
 // Open (0 = closed, 1 = fully open) slides every blade outward, turns it a little and drops it
 // slightly, so the blades disappear under the walls.
+// ExecuteAlways: the Level Stage preview builds the iris outside Play mode, and Open then works from the Inspector.
+[ExecuteAlways]
 public class IrisFloor : MonoBehaviour
 {
     [Range(4, 16)] public int blades = 8;
@@ -23,7 +25,13 @@ public class IrisFloor : MonoBehaviour
     // hole (optional) = rectangle in world X/Z left open when the iris is closed (the trench the track sits in).
     public void Build(Rect area, float topY, Material material, Rect? hole = null)
     {
-        foreach (var b in bladeObjects) if (b != null) Destroy(b.gameObject);
+        // Blades from an earlier Build, including ones a preview left behind before the scripts reloaded
+        for (int i = transform.childCount - 1; i >= 0; i--)
+        {
+            var old = transform.GetChild(i).gameObject;
+            if (!old.name.StartsWith("Blade")) continue;
+            if (Application.isPlaying) Destroy(old); else DestroyImmediate(old);
+        }
         bladeObjects.Clear();
         bladeDirections.Clear();
 
@@ -92,6 +100,7 @@ public class IrisFloor : MonoBehaviour
         for (int i = 0; i < bladeObjects.Count; i++)
         {
             var b = bladeObjects[i];
+            if (b == null) continue;
             b.localPosition = bladeDirections[i] * slideDistance * t + Vector3.down * dropWhenOpen * t;
             b.localRotation = Quaternion.Euler(0f, twist * t, 0f);
             b.gameObject.SetActive(t < 0.999f);   // fully open: switch the blades off entirely
