@@ -192,9 +192,9 @@ public class LoopShape : MonoBehaviour
     {
         float t = thickness;
 
-        tm.AddSweep(frames, i => { var e = edgesAt(i); return new Vector4(e.x - t, e.y + t, -t, 0f); });        // floor
-        tm.AddSweep(frames, i => { var e = edgesAt(i); return new Vector4(e.x - t, e.x, 0f, wallHeight); });    // left wall
-        tm.AddSweep(frames, i => { var e = edgesAt(i); return new Vector4(e.y, e.y + t, 0f, wallHeight); });    // right wall
+        tm.AddSweep(frames, i => { var e = edgesAt(i); return new Vector4(e.x - t, e.y + t, -t, 0f); }, TrackMesh.Body, TrackMesh.RollingSurface);   // floor
+        tm.AddSweep(frames, i => { var e = edgesAt(i); return new Vector4(e.x - t, e.x, 0f, wallHeight); }, TrackMesh.Body);    // left wall
+        tm.AddSweep(frames, i => { var e = edgesAt(i); return new Vector4(e.y, e.y + t, 0f, wallHeight); }, TrackMesh.Body);    // right wall
     }
 
     void OnDrawGizmosSelected()

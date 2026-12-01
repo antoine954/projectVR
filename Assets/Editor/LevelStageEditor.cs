@@ -119,7 +119,10 @@ public class LevelStageEditor : Editor
         if (stage.ball != null)
         {
             Undo.RecordObject(stage.ball.transform, "Preview level");
-            stage.ball.transform.position = preview.transform.TransformPoint(info.ballStart);
+            // On the booth's pedestal when it has one (the piston has just been moved to the level's height)
+            stage.ball.transform.position = stage.booth != null && stage.booth.ballPedestal
+                ? stage.booth.BallSpot
+                : preview.transform.TransformPoint(info.ballStart);
         }
         SceneView.RepaintAll();
     }

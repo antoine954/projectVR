@@ -82,7 +82,7 @@ public class BankedWall : MonoBehaviour
         }
 
         var tm = new TrackMesh();
-        tm.AddSweep(frames, 0f, surfaceWidth, -thickness, 0f);
+        tm.AddSweep(frames, 0f, surfaceWidth, -thickness, 0f, TrackMesh.Body);   // a wall: all white plastic
         TrackMesh.Apply(gameObject, ref mesh, tm.ToMesh(name));
     }
 

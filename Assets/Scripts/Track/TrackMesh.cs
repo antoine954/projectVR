@@ -21,22 +21,33 @@ public class TrackMesh
 
     static readonly Vector2[] OutDir = { new Vector2(0, -1), new Vector2(1, 0), new Vector2(0, 1), new Vector2(-1, 0) };
 
-    public void AddSweep(IList<Frame> f, float x0, float x1, float y0, float y1, int submesh = 0)
+    // Submesh numbers of a track mesh: 0 = the surface the ball rolls on, 1 = everything else (walls, undersides,
+    // edges, ends). TrackMaterials gives them glossy wood and white plastic.
+    public const int RollingSurface = 0, Body = 1;
+
+    public void AddSweep(IList<Frame> f, float x0, float x1, float y0, float y1, int submesh = 0, int topSubmesh = -1)
     {
-        AddSweep(f, i => new Vector4(x0, x1, y0, y1), submesh);
+        AddSweep(f, i => new Vector4(x0, x1, y0, y1), submesh, topSubmesh);
     }
 
     // rect(i) returns (x0, x1, y0, y1) of the cross-section at frame i, along that frame's right and up axes.
-    public void AddSweep(IList<Frame> f, Func<int, Vector4> rect, int submesh = 0)
+    // topSubmesh (optional): the top face of the sweep (the side at y1) goes to this submesh, the rest to 'submesh'.
+    public void AddSweep(IList<Frame> f, Func<int, Vector4> rect, int submesh = 0, int topSubmesh = -1)
     {
-        while (subTris.Count <= submesh) subTris.Add(new List<int>());
-        tris = subTris[submesh];
+        List<int> Tris(int s)
+        {
+            while (subTris.Count <= s) subTris.Add(new List<int>());
+            return subTris[s];
+        }
+        Tris(submesh);
+        if (topSubmesh >= 0) Tris(topSubmesh);
         int n = f.Count;
         var dist = new float[n];
         for (int i = 1; i < n; i++) dist[i] = dist[i - 1] + Vector3.Distance(f[i].pos, f[i - 1].pos);
 
         for (int side = 0; side < 4; side++)
         {
+            tris = Tris(side == 2 && topSubmesh >= 0 ? topSubmesh : submesh);
             int first = verts.Count;
             for (int i = 0; i < n; i++)
             {
@@ -51,6 +62,7 @@ public class TrackMesh
             }
         }
 
+        tris = Tris(submesh);
         AddCap(f[0], rect(0), -f[0].fwd);
         AddCap(f[n - 1], rect(n - 1), f[n - 1].fwd);
     }
@@ -61,10 +73,16 @@ public class TrackMesh
     // ball's side of the surface, used to make the surfaces face the right way.
     // The rolling surface shares its vertices everywhere, so it is perfectly smooth (no hidden edges).
     public void AddProfileSweep(IList<Frame> f, Func<int, Vector2[]> top, Func<int, Vector2[]> bottom,
-                                Func<int, Vector2> inside, int submesh = 0)
+                                Func<int, Vector2> inside, int submesh = 0, int topSubmesh = -1)
     {
-        while (subTris.Count <= submesh) subTris.Add(new List<int>());
-        tris = subTris[submesh];
+        // topSubmesh (optional): the rolling surface goes to this submesh, the underside, lips and ends to 'submesh'.
+        List<int> Tris(int s)
+        {
+            while (subTris.Count <= s) subTris.Add(new List<int>());
+            return subTris[s];
+        }
+        Tris(submesh);
+        if (topSubmesh >= 0) Tris(topSubmesh);
         int n = f.Count;
         var T = new Vector3[n][];
         var B = new Vector3[n][];
@@ -85,6 +103,7 @@ public class TrackMesh
         for (int pass = 0; pass < 2; pass++)
         {
             var G = pass == 0 ? T : B;
+            tris = Tris(pass == 0 && topSubmesh >= 0 ? topSubmesh : submesh);
             int first = verts.Count;
             for (int i = 0; i < n; i++)
                 for (int j = 0; j < m; j++) { verts.Add(G[i][j]); uvs.Add(new Vector2((float)j / (m - 1), dist[i])); }
@@ -99,6 +118,7 @@ public class TrackMesh
         }
 
         // The two long edges (lips) of the strip
+        tris = Tris(submesh);
         for (int side = 0; side < 2; side++)
         {
             int j = side == 0 ? 0 : m - 1, jn = side == 0 ? 1 : m - 2;
@@ -178,6 +198,7 @@ public class TrackMesh
         }
         current = fresh;
         go.GetComponent<MeshFilter>().sharedMesh = fresh;
+        TrackMaterials.Assign(go.GetComponent<MeshRenderer>(), fresh.subMeshCount);
         var col = go.GetComponent<MeshCollider>();
         col.sharedMesh = null;
         col.sharedMesh = fresh;
