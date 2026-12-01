@@ -367,14 +367,29 @@ public class VRBallThrow : MonoBehaviour
         go.transform.localScale = scale;
 
         var r = go.GetComponent<Renderer>();
-        if (handMaterial == null)
-        {
-            handMaterial = new Material(r.sharedMaterial) { name = "Cartoon Hand", color = handColor };
-            if (handMaterial.HasProperty("_BaseColor")) handMaterial.SetColor("_BaseColor", handColor);
-            if (handMaterial.HasProperty("_Smoothness")) handMaterial.SetFloat("_Smoothness", 0.35f);
-        }
+        if (handMaterial == null) handMaterial = CreateHandMaterial(r.sharedMaterial);
         r.sharedMaterial = handMaterial;
         r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+    }
+
+    // Uses the URP Lit material in Resources/VR Hands, so it (and its shader) is always
+    // part of the build. The default material Unity puts on a primitive created from
+    // code is not a project asset: on the Quest its shader can be missing (drawn magenta)
+    // and, with single-pass stereo, the hand then shows up offset/doubled.
+    Material CreateHandMaterial(Material fallback)
+    {
+        var source = Resources.Load<Material>("VR Hands/Cartoon Hand");
+        if (source == null)
+        {
+            Debug.LogWarning("VRBallThrow: Resources/VR Hands/Cartoon Hand material not found, hands may render wrong in VR.");
+            var lit = Shader.Find("Universal Render Pipeline/Lit");
+            source = lit != null ? new Material(lit) : fallback;
+        }
+        var m = new Material(source) { name = "Cartoon Hand (runtime)" };
+        m.enableInstancing = true;
+        if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", handColor);
+        if (m.HasProperty("_Color")) m.SetColor("_Color", handColor);
+        return m;
     }
 
     void SetVisuals(bool on)
