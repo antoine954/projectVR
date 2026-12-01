@@ -1,7 +1,11 @@
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.Video;
 
 // World-space bowling score sheet (visible in the VR headset, unlike OnGUI).
+// On a strike or a spare it plays a video over the whole board, then shows the sheet again:
+// Resources/Videos/Strike.mp4 ("Bowling Strike Animation 2") and Spare.mp4 ("Bowling Spare Animation 3"),
+// both by Andy Hosking.
 public class ScoreBoard : MonoBehaviour
 {
     const float FrameW = 100f, TenthW = 150f, TotalW = 150f;
@@ -18,6 +22,18 @@ public class ScoreBoard : MonoBehaviour
     Text[][] markTexts = new Text[BowlingScore.Frames][];
     Text[] cumTexts = new Text[BowlingScore.Frames];
     Text totalText, statusText;
+
+    // The strike and spare videos
+    const float VideoVolume = 0.8f;
+    class BoardVideo
+    {
+        public GameObject panel;
+        public VideoPlayer player;
+        public RenderTexture texture;
+    }
+    BoardVideo strikeVideo, spareVideo;
+    public bool IsVideoPlaying => IsShowing(strikeVideo) || IsShowing(spareVideo);
+    static bool IsShowing(BoardVideo v) => v != null && v.panel.activeSelf;
 
     // rotation: forward = direction the player looks at the board.
     public static ScoreBoard Create(Vector3 position, Quaternion rotation, float scale)
@@ -73,6 +89,88 @@ public class ScoreBoard : MonoBehaviour
         totalText = Txt(root, x, y + HeaderH, TotalW, MarksH + CumH, "0", 56, InkColor);
 
         statusText = Txt(root, Pad, y + HeaderH + MarksH + CumH, width - Pad * 2, StatusH, "", 44, Color.white);
+
+        // Last, so they are drawn on top of everything
+        strikeVideo = BuildVideo(root, width, height, "Videos/Strike");
+        spareVideo = BuildVideo(root, width, height, "Videos/Spare");
+    }
+
+    // A panel over the whole board with the video in the middle (fitted to the board's height, keeping the
+    // video's proportions), switched off until it is needed. The picture is prepared ahead so it starts at once.
+    // Returns null if the project has no such video.
+    BoardVideo BuildVideo(RectTransform root, float width, float height, string resource)
+    {
+        var clip = Resources.Load<VideoClip>(resource);
+        if (clip == null) return null;
+
+        var video = new BoardVideo();
+        var panel = Rect(root, 0f, 0f, width, height, resource);
+        panel.gameObject.AddComponent<Image>().color = new Color(0.02f, 0.02f, 0.05f, 1f);
+        video.panel = panel.gameObject;
+
+        float videoWidth = height * clip.width / clip.height;
+        var picture = Rect(panel, (width - videoWidth) / 2f, 0f, videoWidth, height, "Picture").gameObject.AddComponent<RawImage>();
+        picture.raycastTarget = false;
+        video.texture = new RenderTexture((int)clip.width, (int)clip.height, 0) { name = resource + "_Picture" };
+        picture.texture = video.texture;
+
+        // The sound comes from the board, so it is heard from where the board is
+        var sound = gameObject.AddComponent<AudioSource>();
+        sound.playOnAwake = false;
+        sound.spatialBlend = 1f;
+        sound.minDistance = 1f;
+        sound.maxDistance = 20f;
+        sound.volume = VideoVolume;
+
+        video.player = gameObject.AddComponent<VideoPlayer>();
+        video.player.playOnAwake = false;
+        video.player.isLooping = false;
+        video.player.clip = clip;
+        video.player.renderMode = VideoRenderMode.RenderTexture;
+        video.player.targetTexture = video.texture;
+        video.player.audioOutputMode = VideoAudioOutputMode.AudioSource;
+        video.player.SetTargetAudioSource(0, sound);
+        video.player.started += _ => video.panel.SetActive(true);   // show the panel once the first picture is there
+        video.player.loopPointReached += _ => Stop(video);
+        video.player.errorReceived += (_, message) => Debug.LogWarning("ScoreBoard video " + resource + ": " + message);
+        video.player.Prepare();
+        video.panel.SetActive(false);
+        return video;
+    }
+
+    // A strike: its video covers the board until it ends (or until StopVideo).
+    public void PlayStrikeVideo() => Play(strikeVideo, spareVideo);
+
+    // A spare: same with the spare video.
+    public void PlaySpareVideo() => Play(spareVideo, strikeVideo);
+
+    void Play(BoardVideo video, BoardVideo other)
+    {
+        if (video == null) return;
+        Stop(other);
+        if (video.player.isPlaying) video.player.Stop();
+        video.player.Play();
+    }
+
+    // Stops whichever video is playing and shows the sheet again.
+    public void StopVideo()
+    {
+        Stop(strikeVideo);
+        Stop(spareVideo);
+    }
+
+    static void Stop(BoardVideo video)
+    {
+        if (video == null) return;
+        video.player.Stop();
+        video.panel.SetActive(false);
+        video.player.Prepare();   // ready for the next time
+    }
+
+    void OnDestroy()
+    {
+        if (strikeVideo != null && strikeVideo.texture != null) strikeVideo.texture.Release();
+        if (spareVideo != null && spareVideo.texture != null) spareVideo.texture.Release();
     }
 
     public void Refresh(BowlingScore score, string status)

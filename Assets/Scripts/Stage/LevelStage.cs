@@ -140,6 +140,7 @@ public class LevelStage : MonoBehaviour
     IEnumerator AdvanceAfterPause(int index)
     {
         yield return new WaitForSeconds(advanceDelay);
+        while (game.VideoPlaying && CurrentIndex == index) yield return null;   // let a strike or spare video finish
         if (CurrentIndex == index && !Busy) NextLevel();   // not if the player has already moved on
     }
 

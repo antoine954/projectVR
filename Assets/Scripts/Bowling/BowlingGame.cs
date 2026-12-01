@@ -126,8 +126,12 @@ public class BowlingGame : MonoBehaviour
     {
         StopAllCoroutines();
         if (detector != null) detector.StopWatching();
+        if (board != null) board.StopVideo();
         busy = false;
     }
+
+    // True while a strike or spare video covers the scoreboard.
+    public bool VideoPlaying => board != null && board.IsVideoPlaying;
 
     // Arena: play this level again. Its card is emptied and all 10 pins come back.
     public void RestartLevel()
@@ -148,6 +152,7 @@ public class BowlingGame : MonoBehaviour
     IEnumerator ResetRoutine(string message, bool allLevels)
     {
         busy = true;
+        if (board != null) board.StopVideo();
         if (allLevels && levelIndex >= 0 && !practice)
         {
             cards.Clear();
@@ -211,8 +216,16 @@ public class BowlingGame : MonoBehaviour
         }
 
         string msg;
-        if (down == 10 && standingBefore == 10) msg = "STRIKE !";
-        else if (pinsStanding == 0) msg = "SPARE !";
+        if (down == 10 && standingBefore == 10)
+        {
+            msg = "STRIKE !";
+            if (board != null) board.PlayStrikeVideo();
+        }
+        else if (pinsStanding == 0)
+        {
+            msg = "SPARE !";
+            if (board != null) board.PlaySpareVideo();
+        }
         else if (down == 0) msg = "Rate...";
         else msg = down + (down > 1 ? " quilles" : " quille");
         board.Refresh(Score, msg);
