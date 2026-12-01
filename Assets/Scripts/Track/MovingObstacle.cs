@@ -35,37 +35,49 @@ public class MovingObstacle : MonoBehaviour
     public float rockAngle = 90f;
 
     Rigidbody rb;
-    Vector3 startPos;
-    Quaternion startRot;
+    // Where it was placed, relative to its parent, so it follows its track when the track moves
+    // (for example rising out of the floor in the Arena).
+    Vector3 startLocalPos;
+    Quaternion startLocalRot;
+
+    Vector3 startPos => transform.parent != null ? transform.parent.TransformPoint(startLocalPos) : startLocalPos;
+    Quaternion startRot => transform.parent != null ? transform.parent.rotation * startLocalRot : startLocalRot;
 
     void Awake()
     {
         rb = GetComponent<Rigidbody>();
         rb.isKinematic = true;
         rb.interpolation = RigidbodyInterpolation.Interpolate;
-        startPos = transform.position;
-        startRot = transform.rotation;
+        startLocalPos = transform.localPosition;
+        startLocalRot = transform.localRotation;
     }
 
     void FixedUpdate()
     {
         float wave = Mathf.Sin(2f * Mathf.PI * (Time.time / Mathf.Max(0.1f, period) + phase));
+
+        // Position and rotation are both set every step, relative to the parent, so the obstacle
+        // stays with its track even while the track itself is moving (rising out of the Arena floor).
+        Vector3 pos = startPos;
+        Quaternion rot = startRot;
         switch (mode)
         {
             case Mode.Slide:
-                rb.MovePosition(startPos + startRot * Vector3.right * distance * wave);
+                pos = startPos + startRot * Vector3.right * distance * wave;
                 break;
             case Mode.Swing:
-                rb.MoveRotation(startRot * Quaternion.Euler(0f, 0f, swingAngle * wave));
+                rot = startRot * Quaternion.Euler(0f, 0f, swingAngle * wave);
                 break;
             case Mode.Spin:
-                rb.MoveRotation(startRot * Quaternion.Euler(0f, spinSpeed * Time.time + phase * 360f, 0f));
+                rot = startRot * Quaternion.Euler(0f, spinSpeed * Time.time + phase * 360f, 0f);
                 break;
             case Mode.Rock:
                 float open = 0.5f - 0.5f * Mathf.Cos(2f * Mathf.PI * (Time.time / Mathf.Max(0.1f, period) + phase));
-                rb.MoveRotation(startRot * Quaternion.Euler(0f, rockAngle * open, 0f));
+                rot = startRot * Quaternion.Euler(0f, rockAngle * open, 0f);
                 break;
         }
+        rb.MovePosition(pos);
+        rb.MoveRotation(rot);
     }
 
     void OnDrawGizmosSelected()

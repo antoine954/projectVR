@@ -1,0 +1,345 @@
+using UnityEngine;
+using UnityEngine.UI;
+
+// The player's booth on top of the piston: a metal barrier around the platform and three screens
+// on the left, above the barrier.
+//   Left screen    side view (isometric) of the whole current track, reframed for each track
+//   Middle screen  the scoreboard and the level name
+//   Right screen   a camera that follows the ball
+// The barrier and screens are rebuilt whenever you change a setting in the Inspector.
+// The platform top is this object's position; the platform runs from Z = -Depth to Z = 0 (the lane starts at 0).
+[ExecuteAlways]
+public class PlayerBooth : MonoBehaviour
+{
+    [Header("Platform")]
+    [Tooltip("Width (X) and depth (Z) of the platform, in metres.")]
+    public Vector2 size = new Vector2(2.4f, 2.4f);
+
+    [Header("Barrier")]
+    [Range(1, 5)] public int bars = 3;
+    [Tooltip("Height of the top bar above the platform.")]
+    [Range(0.4f, 1.6f)] public float barrierHeight = 1.05f;
+    [Range(0.01f, 0.06f)] public float barRadius = 0.022f;
+    [Range(0.02f, 0.08f)] public float postRadius = 0.035f;
+    [Tooltip("Inset of the barrier from the platform edge.")]
+    public float inset = 0.06f;
+    public bool leftSide = true, rightSide = true, backSide = true;
+    [Tooltip("A barrier across the front too (the side facing the lane). Usually off so the player can throw.")]
+    public bool frontSide = false;
+    public Material metal;
+
+    [Header("Screens")]
+    [Range(0.6f, 2.5f)] public float screenWidth = 1.2f;
+    [Tooltip("Height of the screen centres above the platform.")]
+    public float screenHeight = 1.85f;
+    [Tooltip("How far outside the left barrier the screens are.")]
+    public float screenOutside = 0.25f;
+    public float screenGap = 0.1f;
+    [Tooltip("Where the player's head is (used to turn the screens towards them).")]
+    public Vector3 headPosition = new Vector3(0f, 1.7f, -1.5f);
+    public Material frameMaterial;
+    public Material displayMaterial;
+
+    [Header("Track overview camera (left screen)")]
+    [Tooltip("Tilt of the view, degrees down.")]
+    [Range(0f, 80f)] public float overviewPitch = 30f;
+    [Tooltip("Direction of the view, degrees. 90 = from the left side looking right.")]
+    public float overviewYaw = 90f;
+    [Tooltip("Extra space around the track in the picture, in metres.")]
+    public float overviewMargin = 0.6f;
+
+    [Header("Ball camera (right screen)")]
+    public Transform ball;
+    public float followDistance = 2.2f;
+    public float followHeight = 0.9f;
+    [Tooltip("How far ahead of the ball the camera looks.")]
+    public float lookAhead = 1.5f;
+    [Tooltip("Smaller = the camera catches up with the ball faster.")]
+    [Range(0.02f, 1f)] public float followSmoothing = 0.15f;
+    [Tooltip("The camera stops following this far before the head pin, and watches the pins fall.")]
+    public float stopBeforePins = 1.2f;
+
+    [Header("Picture quality")]
+    public Vector2Int resolution = new Vector2Int(640, 360);
+
+    Transform generated;
+    Transform[] screens = new Transform[3];   // 0 left (overview), 1 middle (score), 2 right (ball)
+    Camera overviewCam, ballCam;
+    ScoreBoard board;
+    Text title;
+    Vector3 followVel, lastBallPos, followDir = Vector3.forward;
+    Transform pins;
+    bool frozen;   // stopped near the pins
+
+    float ScreenH => screenWidth * 9f / 16f;
+
+    // ------------------------------------------------------------------ build
+
+#if UNITY_EDITOR
+    void OnValidate()
+    {
+        UnityEditor.EditorApplication.delayCall += () => { if (this != null && !Application.isPlaying) Rebuild(); };
+    }
+#endif
+
+    void OnEnable()
+    {
+        if (transform.Find("Generated") == null) Rebuild();
+        FindScreens();
+    }
+
+    void FindScreens()
+    {
+        generated = transform.Find("Generated");
+        if (generated == null) return;
+        screens[0] = generated.Find("Screen_TrackView");
+        screens[1] = generated.Find("Screen_Score");
+        screens[2] = generated.Find("Screen_BallCam");
+    }
+
+    public void Rebuild()
+    {
+        var old = transform.Find("Generated");
+        if (old != null)
+        {
+            if (Application.isPlaying) Destroy(old.gameObject); else DestroyImmediate(old.gameObject);
+        }
+        generated = new GameObject("Generated").transform;
+        generated.SetParent(transform, false);
+
+        // Barrier
+        float hw = size.x / 2f - inset, z0 = -size.y + inset, z1 = -inset;
+        var corners = new[] { new Vector3(-hw, 0f, z0), new Vector3(hw, 0f, z0), new Vector3(hw, 0f, z1), new Vector3(-hw, 0f, z1) };
+        // sides: back (0-1), right (1-2), front (2-3), left (3-0)
+        bool[] on = { backSide, rightSide, frontSide, leftSide };
+        var posts = new System.Collections.Generic.HashSet<int>();
+        for (int s = 0; s < 4; s++)
+        {
+            if (!on[s]) continue;
+            Vector3 a = corners[s], b = corners[(s + 1) % 4];
+            for (int i = 1; i <= bars; i++)
+            {
+                float h = barrierHeight * i / bars;
+                Rod("Bar", a + Vector3.up * h, b + Vector3.up * h, barRadius, metal);
+            }
+            posts.Add(s); posts.Add((s + 1) % 4);
+        }
+        foreach (int p in posts)
+            Rod("Post", corners[p], corners[p] + Vector3.up * (barrierHeight + 0.03f), postRadius, metal);
+
+        // Screens, on the left above the barrier, in a row along the platform, turned to face the player
+        float x = -size.x / 2f - screenOutside;
+        float midZ = -size.y / 2f;
+        float step = screenWidth + screenGap;
+        screens[0] = Screen("Screen_TrackView", new Vector3(x, screenHeight, midZ - step));
+        screens[1] = Screen("Screen_Score", new Vector3(x, screenHeight, midZ));
+        screens[2] = Screen("Screen_BallCam", new Vector3(x, screenHeight, midZ + step));
+    }
+
+    Transform Rod(string name, Vector3 a, Vector3 b, float radius, Material mat)
+    {
+        var go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        go.name = name;
+        go.transform.SetParent(generated, false);
+        go.transform.localPosition = (a + b) / 2f;
+        go.transform.localRotation = Quaternion.FromToRotation(Vector3.up, (b - a).normalized);
+        go.transform.localScale = new Vector3(radius * 2f, (b - a).magnitude / 2f, radius * 2f);
+        if (mat != null) go.GetComponent<MeshRenderer>().sharedMaterial = mat;
+        return go.transform;
+    }
+
+    Transform Screen(string name, Vector3 localPos)
+    {
+        var s = new GameObject(name).transform;
+        s.SetParent(generated, false);
+        s.localPosition = localPos;
+        // Forward points away from the player (the side they look at)
+        Vector3 away = localPos - headPosition; away.y = 0f;
+        s.localRotation = Quaternion.LookRotation(away.normalized, Vector3.up);
+
+        var frame = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        frame.name = "Frame";
+        frame.transform.SetParent(s, false);
+        frame.transform.localPosition = new Vector3(0f, 0f, 0.03f);
+        frame.transform.localScale = new Vector3(screenWidth + 0.08f, ScreenH + 0.08f, 0.04f);
+        DestroyCollider(frame);
+        if (frameMaterial != null) frame.GetComponent<MeshRenderer>().sharedMaterial = frameMaterial;
+
+        var display = GameObject.CreatePrimitive(PrimitiveType.Quad);
+        display.name = "Display";
+        display.transform.SetParent(s, false);
+        display.transform.localScale = new Vector3(screenWidth, ScreenH, 1f);
+        DestroyCollider(display);
+        if (displayMaterial != null) display.GetComponent<MeshRenderer>().sharedMaterial = displayMaterial;
+
+        // A short pole from the screen down to the barrier, so it does not float
+        Rod("Pole", localPos + Vector3.down * (ScreenH / 2f + 0.04f), new Vector3(localPos.x, barrierHeight, localPos.z), 0.02f, metal)
+            .SetParent(generated, true);
+        return s;
+    }
+
+    static void DestroyCollider(GameObject go)
+    {
+        var c = go.GetComponent<Collider>();
+        if (c == null) return;
+        if (Application.isPlaying) Destroy(c); else DestroyImmediate(c);
+    }
+
+    // ------------------------------------------------------------------ play
+
+    void Start()
+    {
+        if (!Application.isPlaying) return;
+        FindScreens();
+        overviewCam = MakeCamera("TrackOverviewCamera", screens[0], true);
+        ballCam = MakeCamera("BallCamera", screens[2], false);
+        if (ball != null) lastBallPos = ball.position;
+        MakeTitle();
+    }
+
+    Camera MakeCamera(string name, Transform screen, bool orthographic)
+    {
+        if (screen == null) return null;
+        var rt = new RenderTexture(resolution.x, resolution.y, 24) { name = name + "_Picture" };
+        var go = new GameObject(name);
+        var cam = go.AddComponent<Camera>();
+        cam.orthographic = orthographic;
+        cam.fieldOfView = 55f;
+        cam.targetTexture = rt;
+        cam.nearClipPlane = 0.05f;
+        cam.farClipPlane = 200f;
+
+        var display = screen.Find("Display");
+        if (display != null)
+        {
+            var r = display.GetComponent<MeshRenderer>();
+            var mat = new Material(r.sharedMaterial != null ? r.sharedMaterial : new Material(Shader.Find("Universal Render Pipeline/Unlit")));
+            mat.SetTexture("_BaseMap", rt);
+            mat.SetColor("_BaseColor", Color.white);
+            r.material = mat;
+        }
+        return cam;
+    }
+
+    void MakeTitle()
+    {
+        var anchor = screens[1];
+        if (anchor == null) return;
+        var go = new GameObject("LevelTitle", typeof(RectTransform));
+        go.transform.SetParent(anchor, false);
+        go.transform.localPosition = new Vector3(0f, ScreenH * 0.32f, -0.012f);
+        go.transform.localScale = Vector3.one * (screenWidth / 1000f);
+        var canvas = go.AddComponent<Canvas>();
+        canvas.renderMode = RenderMode.WorldSpace;
+        ((RectTransform)go.transform).sizeDelta = new Vector2(1000f, 120f);
+        title = go.AddComponent<Text>();
+        title.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        title.fontSize = 64;
+        title.alignment = TextAnchor.MiddleCenter;
+        title.color = new Color(0.85f, 0.75f, 1f);
+        title.text = "";
+    }
+
+    // Called by LevelStage when a new track is in place. pinRack = the new track's pins.
+    public void OnLevelArrived(Bounds trackBounds, string levelName, Transform pinRack)
+    {
+        pins = pinRack;
+        frozen = false;
+        if (title != null) title.text = levelName.ToUpperInvariant();
+        if (overviewCam == null) return;
+
+        Quaternion rot = Quaternion.Euler(overviewPitch, overviewYaw, 0f);
+        Vector3 c = trackBounds.center, e = trackBounds.extents;
+        float mx = 0f, my = 0f, mz = 0f;
+        for (int i = 0; i < 8; i++)
+        {
+            var corner = c + new Vector3((i & 1) == 0 ? -e.x : e.x, (i & 2) == 0 ? -e.y : e.y, (i & 4) == 0 ? -e.z : e.z);
+            Vector3 local = Quaternion.Inverse(rot) * (corner - c);
+            mx = Mathf.Max(mx, Mathf.Abs(local.x));
+            my = Mathf.Max(my, Mathf.Abs(local.y));
+            mz = Mathf.Max(mz, Mathf.Abs(local.z));
+        }
+        float aspect = (float)resolution.x / resolution.y;
+        overviewCam.orthographicSize = Mathf.Max(my, mx / aspect) + overviewMargin;
+        // Orthographic: distance does not change the picture, so stay just outside the track.
+        // (Further away, the room's walls would end up between the camera and the track.)
+        float back = mz + 0.5f;
+        overviewCam.transform.SetPositionAndRotation(c - rot * Vector3.forward * back, rot);
+        overviewCam.nearClipPlane = 0.01f;
+        overviewCam.farClipPlane = back + mz + 2f;
+    }
+
+    void Update()
+    {
+        if (!Application.isPlaying) return;
+
+        // The scoreboard is created by the game once the first track is up: put it on the middle screen
+        if (board == null && screens[1] != null)
+        {
+            board = FindAnyObjectByType<ScoreBoard>();
+            if (board != null)
+            {
+                board.transform.SetParent(screens[1], false);
+                board.transform.localPosition = new Vector3(0f, -ScreenH * 0.08f, -0.012f);
+                board.transform.localRotation = Quaternion.identity;
+                var rt = (RectTransform)board.transform;
+                float w = rt.sizeDelta.x > 1f ? rt.sizeDelta.x : 1220f;
+                board.transform.localScale = Vector3.one * (screenWidth * 0.96f / w);
+            }
+        }
+    }
+
+    void LateUpdate()
+    {
+        if (!Application.isPlaying || ballCam == null || ball == null) return;
+
+        // Direction the ball is travelling (from its movement, so it also works during the Rift ride)
+        Vector3 moved = ball.position - lastBallPos;
+        lastBallPos = ball.position;
+        if (moved.sqrMagnitude > 1e-6f && Time.deltaTime > 0f && moved.magnitude / Time.deltaTime > 0.3f)
+        {
+            Vector3 d = moved; d.y *= 0.3f;   // follow mostly horizontally, so loops do not flip the camera
+            followDir = Vector3.Slerp(followDir, d.normalized, 1f - Mathf.Exp(-Time.deltaTime * 4f));
+        }
+        else if (moved.sqrMagnitude < 1e-8f)
+        {
+            // Ball waiting: look down the lane
+            followDir = Vector3.Slerp(followDir, transform.forward, 1f - Mathf.Exp(-Time.deltaTime * 2f));
+        }
+
+        var t = ballCam.transform;
+
+        // Near the pins: stop and watch them. Follow again once the ball is back with the player.
+        if (pins != null)
+        {
+            Vector3 toPins = pins.position - ball.position; toPins.y = 0f;
+            bool reachedPins = toPins.magnitude < stopBeforePins || Vector3.Dot(toPins, pins.forward) < 0f;
+            bool waiting = moved.sqrMagnitude < 1e-8f;
+            if (!frozen && reachedPins && !waiting) frozen = true;
+            else if (frozen && waiting && toPins.magnitude > stopBeforePins + 3f) frozen = false;
+        }
+
+        if (frozen)
+        {
+            Vector3 look = pins.position + Vector3.up * 0.3f + pins.forward * 0.4f;
+            t.rotation = Quaternion.Slerp(t.rotation, Quaternion.LookRotation(look - t.position, Vector3.up),
+                                          1f - Mathf.Exp(-Time.deltaTime * 6f));
+            followVel = Vector3.zero;
+            return;
+        }
+
+        Vector3 desired = ball.position - followDir * followDistance + Vector3.up * followHeight;
+        t.position = Vector3.SmoothDamp(t.position, desired, ref followVel, followSmoothing);
+        t.rotation = Quaternion.LookRotation((ball.position + followDir * lookAhead) - t.position, Vector3.up);
+    }
+
+    void OnDestroy()
+    {
+        foreach (var cam in new[] { overviewCam, ballCam })
+            if (cam != null)
+            {
+                if (cam.targetTexture != null) cam.targetTexture.Release();
+                Destroy(cam.gameObject);
+            }
+    }
+}

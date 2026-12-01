@@ -82,6 +82,7 @@ public class TestBall : MonoBehaviour
     {
         var game = BowlingGame.Instance;
         if (game != null && !game.CanThrow) return;
+        if (rack == null) return;   // no track yet (Arena: the first track is still coming up)
         launched = true;
         rb.isKinematic = false;
         rb.linearVelocity = AimDirection * speed + Vector3.right * sidewaysSpeed;
@@ -96,6 +97,14 @@ public class TestBall : MonoBehaviour
         if (game != null) { game.NewGame(); return; }
         ResetBall();
         rack.SpawnPins();
+    }
+
+    // Moves the spot the ball is thrown from. Used by LevelStage when a new track comes up
+    // and the player's platform moves to its start height.
+    public void SetStartPosition(Vector3 position)
+    {
+        startPos = position;
+        if (!launched) PlaceAtStart();
     }
 
     // Brings the ball back to the start for the next roll (pins untouched).

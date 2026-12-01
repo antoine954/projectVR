@@ -67,6 +67,16 @@ public class BowlingGame : MonoBehaviour
         board.Refresh(Score, "Frame 1 - Lancer 1");
     }
 
+    // Added for the Arena (LevelStage): a new track with its own pins has replaced the old one.
+    // The score is kept; the new track starts with a full rack of 10 pins.
+    public void UseRack(PinRack newRack)
+    {
+        Instance = this;   // the room scene may have created a second BowlingGame; this one is in charge
+        rack = newRack;
+        detector = newRack != null ? newRack.GetComponent<PinSettleDetector>() : null;
+        pinsStanding = 10;
+    }
+
     public void NewGame()
     {
         StopAllCoroutines();

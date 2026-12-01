@@ -17,6 +17,9 @@ using UnityEngine;
 // Menu  Bowling > Build Level 9 Scene
 // Menu  Bowling > Build Level 10 Scene
 // Menu  Bowling > Build Bonus Level (The Rift)
+// Menu  Bowling > Build Level 1 Scene
+// Menu  Bowling > Export Level Prefabs
+// Menu  Bowling > Build Arena Scene
 public static class TrackBuilder
 {
     const string TrackFolder = "Assets/Prefabs/Track";
@@ -734,6 +737,244 @@ public static class TrackBuilder
         var cam = GameObject.Find("Main Camera");
         if (cam != null) cam.transform.SetPositionAndRotation(new Vector3(0f, 2.2f, -4f), Quaternion.Euler(12f, 0f, 0f));
         Finish(path);
+    }
+
+    // Level 1, Warm-Up Lane. Plain 12 m lane with raised 0.5 m bumper walls, so bad aim bounces instead of missing.
+    [MenuItem("Bowling/Build Level 1 Scene")]
+    public static void BuildLevel1()
+    {
+        string path = "Assets/Scenes/Level1.unity";
+        if (!PrepareNewScene(path)) return;
+
+        var track = new GameObject("Track").transform;
+        var lane = AddShape<TrackPath>("TrackPath", track, Vector3.zero, LoadTrackMaterial());
+        lane.wallHeight = 0.5f;
+        lane.sections = new List<TrackPath.Section> { new TrackPath.Section(12f + DeckOverlap, 0f) };
+        lane.Rebuild();
+
+        Vector3 deckStart = lane.transform.TransformPoint(lane.EndLocal) - new Vector3(0f, 0f, DeckOverlap);
+        AddDeckBallAndCamera(track, deckStart, 0f, 0f, 6f);
+        Finish(path);
+    }
+
+    // ------------------------------------------------------------------ arena
+
+    const string LevelPrefabFolder = "Assets/Prefabs/Levels";
+
+    // Level scenes in play order, and the name shown in the Arena
+    static readonly string[,] LevelScenes =
+    {
+        { "Level1", "Level 1 - Warm-Up Lane" },
+        { "Level2", "Level 2 - The Hill" },
+        { "Level3", "Level 3 - Banked Walls" },
+        { "Level4", "Level 4 - The Swirl" },
+        { "Level5", "Level 5 - The Big Loop" },
+        { "Level6", "Level 6 - The Gatekeeper" },
+        { "Level7", "Level 7 - The S-Bend" },
+        { "Level8", "Level 8 - The Turntable" },
+        { "Level9", "Level 9 - Split Path" },
+        { "Level10", "Level 10 - Grand Finale" },
+        { "LevelBonus_Rift", "Bonus - The Rift" },
+    };
+
+    // Turns every level scene into a level prefab for the Arena, keeping any changes made in the scenes.
+    // Takes the "Track" object of each scene (track, pin deck, pins, obstacles) without the ball and camera.
+    [MenuItem("Bowling/Export Level Prefabs")]
+    public static void ExportLevelPrefabs()
+    {
+        if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+        var missing = new List<string>();
+        int done = ExportLevels(missing);
+
+        EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+        string msg = "Exported " + done + " level prefabs to " + LevelPrefabFolder + ".";
+        if (missing.Count > 0) msg += "\nSkipped (build these scenes first): " + string.Join(", ", missing);
+        Debug.Log(msg);
+        EditorUtility.DisplayDialog("Export Level Prefabs", msg, "OK");
+    }
+
+    // Does the export. Returns how many levels were exported; scenes that could not be used go in 'missing'.
+    static int ExportLevels(List<string> missing)
+    {
+        EnsureFolder(LevelPrefabFolder);
+        EnsureFolder(LevelPrefabFolder + "/Meshes");
+
+        int done = 0;
+        for (int i = 0; i < LevelScenes.GetLength(0); i++)
+        {
+            string sceneName = LevelScenes[i, 0], levelName = LevelScenes[i, 1];
+            string scenePath = "Assets/Scenes/" + sceneName + ".unity";
+            if (!System.IO.File.Exists(scenePath)) { missing.Add(sceneName); continue; }
+
+            var scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+            var track = GameObject.Find("Track");
+            if (track == null) { missing.Add(sceneName + " (no Track object)"); continue; }
+
+            // Everything in the scene belongs to the level except the ball, cameras, lights and
+            // post-processing (older levels keep their PinRack next to the Track, not inside it).
+            var levelParts = new List<GameObject>();
+            foreach (var go in scene.GetRootGameObjects())
+            {
+                if (go.GetComponentInChildren<Camera>(true) != null) continue;
+                if (go.GetComponentInChildren<Light>(true) != null) continue;
+                if (go.GetComponentInChildren<TestBall>(true) != null) continue;
+                if (go.GetComponentInChildren<UnityEngine.Rendering.Volume>(true) != null) continue;
+                levelParts.Add(go);
+            }
+
+            var root = new GameObject(sceneName);
+            var info = root.AddComponent<LevelInfo>();
+            info.levelName = levelName;
+
+            var rack = UnityEngine.Object.FindAnyObjectByType<PinRack>();
+            info.deckHeight = rack != null ? rack.transform.position.y : 0f;
+
+            var testBall = UnityEngine.Object.FindAnyObjectByType<TestBall>();
+            if (testBall != null)
+            {
+                info.ballStart = testBall.transform.position;
+                info.ballOffset = testBall.offset;
+                info.ballAngle = testBall.aimAngle;
+                info.ballSpeed = testBall.speed;
+            }
+
+            foreach (var go in levelParts) go.transform.SetParent(root.transform, true);
+            PrepareMeshesForPrefab(root, sceneName);
+            PrefabUtility.SaveAsPrefabAsset(root, LevelPrefabFolder + "/" + sceneName + ".prefab");
+            done++;
+            // The scene is not saved, so it stays exactly as it was
+        }
+        return done;
+    }
+
+    // Generated meshes are rebuilt when a level loads, so they are not stored in the prefab.
+    // Meshes that only exist inside a scene (for example the Level 9 divider) are saved as assets.
+    static void PrepareMeshesForPrefab(GameObject root, string tag)
+    {
+        foreach (var mf in root.GetComponentsInChildren<MeshFilter>(true))
+        {
+            var m = mf.sharedMesh;
+            if (m == null || !string.IsNullOrEmpty(AssetDatabase.GetAssetPath(m))) continue;
+            var col = mf.GetComponent<MeshCollider>();
+            if ((m.hideFlags & HideFlags.DontSave) != 0)
+            {
+                mf.sharedMesh = null;
+                if (col != null && col.sharedMesh == m) col.sharedMesh = null;
+                continue;
+            }
+            string path = LevelPrefabFolder + "/Meshes/" + tag + "_" + mf.name + ".asset";
+            AssetDatabase.DeleteAsset(path);
+            var copy = UnityEngine.Object.Instantiate(m);
+            AssetDatabase.CreateAsset(copy, path);
+            mf.sharedMesh = copy;
+            if (col != null && col.sharedMesh == m) col.sharedMesh = copy;
+        }
+        foreach (var col in root.GetComponentsInChildren<MeshCollider>(true))
+            if (col.sharedMesh != null && (col.sharedMesh.hideFlags & HideFlags.DontSave) != 0) col.sharedMesh = null;
+    }
+
+    // The Arena: the stage system that loads Pastek's room (SampleScene) around it on Play.
+    // Exports the level prefabs first, so it always has the latest version of every level.
+    [MenuItem("Bowling/Build Arena Scene")]
+    public static void BuildArena()
+    {
+        string path = "Assets/Scenes/Arena.unity";
+        if (System.IO.File.Exists(path) &&
+            !EditorUtility.DisplayDialog("Arena", "Arena already exists. Replace it?", "Replace", "Cancel")) return;
+        if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+
+        var missingLevels = new List<string>();
+        int exported = ExportLevels(missingLevels);
+
+        var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+        Material mat = LoadTrackMaterial();
+
+        // The stage. Its position is where the track start goes in the room (4 m from the back wall).
+        var stageGo = new GameObject("LevelStage");
+        stageGo.transform.position = new Vector3(0f, 0f, -4f);
+        var stage = stageGo.AddComponent<LevelStage>();
+        for (int i = 0; i < LevelScenes.GetLength(0); i++)
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(LevelPrefabFolder + "/" + LevelScenes[i, 0] + ".prefab");
+            if (prefab != null) stage.levels.Add(prefab.GetComponent<LevelInfo>());
+        }
+
+        // Iris floor (shaped from the room's floor when you press Play)
+        var irisGo = new GameObject("IrisFloor");
+        irisGo.transform.SetParent(stageGo.transform, false);
+        stage.iris = irisGo.AddComponent<IrisFloor>();
+
+        // The piston the player stands on. Its top is at its position; the column goes down 30 m.
+        var piston = new GameObject("PlayerPiston").transform;
+        piston.SetParent(stageGo.transform, false);
+        var column = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        column.name = "Column";
+        column.transform.SetParent(piston, false);
+        column.transform.localPosition = new Vector3(0f, -15f, -1.2f);
+        column.transform.localScale = new Vector3(2.4f, 30f, 2.4f);
+        column.GetComponent<MeshRenderer>().sharedMaterial = mat;
+        stage.piston = piston;
+
+        // Camera stands on the piston, so it rides up and down with it (the VR rig will too)
+        var camGo = new GameObject("Main Camera");
+        camGo.tag = "MainCamera";
+        camGo.AddComponent<Camera>();
+        camGo.AddComponent<AudioListener>();
+        var camData = camGo.AddComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+        camData.renderPostProcessing = true;   // so the room's bloom and colour settings show
+        camGo.transform.SetParent(piston, false);
+        camGo.transform.localPosition = new Vector3(0f, 1.8f, -1.5f);
+        camGo.transform.localRotation = Quaternion.Euler(12f, 0f, 0f);
+        camGo.AddComponent<FlyCamera>();
+
+        // The ball
+        var ball = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        ball.name = "Ball";
+        ball.transform.position = stageGo.transform.position + new Vector3(0f, 0.11f, -0.6f);
+        ball.transform.localScale = Vector3.one * 0.22f;
+        var rb = ball.AddComponent<Rigidbody>();
+        rb.mass = 5.5f;
+        rb.interpolation = RigidbodyInterpolation.Interpolate;
+        rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+        stage.ball = ball.AddComponent<TestBall>();
+
+        // The player's booth on the piston: barrier and the three screens
+        var boothGo = new GameObject("PlayerBooth");
+        boothGo.transform.SetParent(piston, false);
+        var booth = boothGo.AddComponent<PlayerBooth>();
+        MagicBuilder.BoothMaterials(out var metal, out var frame, out var display);
+        booth.metal = metal;
+        booth.frameMaterial = frame;
+        booth.displayMaterial = display;
+        booth.ball = ball.transform;
+        booth.Rebuild();
+        stage.booth = booth;
+
+        // Floating magic candles above the tracks (select FloatingCandles and use Scatter Candles to rearrange)
+        MagicBuilder.AddFloatingCandles(stageGo.transform, stageGo.transform.position + new Vector3(0f, 4.5f, 14f));
+
+        // Far below: catches balls that fall through the open floor
+        var catcher = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        catcher.name = "Catcher";
+        catcher.transform.position = new Vector3(0f, -16f, 10f);
+        catcher.transform.localScale = new Vector3(60f, 0.5f, 80f);
+
+        EditorSceneManager.SaveScene(scene, path);
+        AddScenesToBuild(path, stage.roomScenePath);
+
+        string msg = "Arena built with " + stage.levels.Count + " levels (" + exported + " exported from their scenes just now).";
+        if (missingLevels.Count > 0) msg += "\nMissing level scenes (build them, then build the Arena again): " + string.Join(", ", missingLevels);
+        msg += "\nPress Play to start.";
+        Debug.Log(msg);
+        EditorUtility.DisplayDialog("Build Arena Scene", msg, "OK");
+    }
+
+    static void AddScenesToBuild(params string[] paths)
+    {
+        var list = new List<EditorBuildSettingsScene>(EditorBuildSettings.scenes);
+        foreach (var p in paths)
+            if (!list.Exists(s => s.path == p)) list.Add(new EditorBuildSettingsScene(p, true));
+        EditorBuildSettings.scenes = list.ToArray();
     }
 
     // ------------------------------------------------------------------ helpers
