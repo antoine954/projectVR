@@ -50,7 +50,8 @@ public class TestBall : MonoBehaviour
     Rigidbody rb;
     Vector3 startPos;
     Quaternion startRot;
-    bool launched;
+    bool launched;      // let go / thrown (physics running)
+    bool committed;     // rolled far enough toward the pins: this roll counts
     bool held;          // in a VR hand (see VRBallThrow)
     LineRenderer aimLine;
     GUIStyle style;
@@ -79,6 +80,8 @@ public class TestBall : MonoBehaviour
 
     void Update()
     {
+        CheckLooseBall();
+
         var kb = Keyboard.current;
         if (kb == null) return;
 
@@ -146,7 +149,7 @@ public class TestBall : MonoBehaviour
         rb.isKinematic = false;
         rb.linearVelocity = AimDirection * LaunchSpeed + Vector3.right * sidewaysSpeed;
         rb.angularVelocity = Vector3.zero;
-        rack.GetComponent<PinSettleDetector>().StartWatching();
+        Commit();
     }
 
     // ---------- VR hand throw (called by VRBallThrow) ----------
@@ -156,28 +159,71 @@ public class TestBall : MonoBehaviour
     public float maxHandSpeed = 10f;
     [Tooltip("Multiplies the hand speed. Raise it if throws feel weak in the simulator.")]
     public float throwStrength = 1f;
+    [Tooltip("A released ball only counts as a roll once it has travelled this far toward the pins (m). " +
+             "Before that it is just dropped, and you can pick it up again.")]
+    public float commitDistance = 1.5f;
+    [Tooltip("A dropped ball that falls this far below its start (off the edge) comes back to the start (m).")]
+    public float fallResetDepth = 3f;
+
+    // Released, but not yet rolled far enough toward the pins to count.
+    public bool IsLoose => launched && !committed;
 
     public bool CanBeGrabbed
     {
         get
         {
             var game = BowlingGame.Instance;
-            return !launched && !held && (game == null || game.CanThrow);
+            return !held && (!launched || IsLoose) && (game == null || game.CanThrow);
         }
     }
     public bool IsHeld => held;
+
+    // Ball radius in metres (from its collider, else its mesh).
+    public float Radius
+    {
+        get
+        {
+            var sc = GetComponent<SphereCollider>();
+            Vector3 ls = transform.lossyScale;
+            float scale = Mathf.Max(ls.x, Mathf.Max(ls.y, ls.z));
+            if (sc != null) return sc.radius * scale;
+            return ballRenderer != null ? ballRenderer.bounds.extents.x : 0.108f;
+        }
+    }
+
+    Quaternion heldRotationOffset;   // ball rotation relative to the hand, kept while held
+    bool heldRotationSet;
     public float LastThrowSpeed { get; private set; }
 
     public void Grab()
     {
         if (!CanBeGrabbed) return;
+        if (!rb.isKinematic)
+        {
+            rb.linearVelocity = Vector3.zero;
+            rb.angularVelocity = Vector3.zero;
+        }
         held = true;
+        heldRotationSet = false;
+        launched = false;   // picking a dropped ball back up cancels that drop
         rb.isKinematic = true;
     }
 
     public void MoveWithHand(Vector3 position)
     {
         if (held) transform.position = position;
+    }
+
+    // Follows the hand and turns with it, keeping the angle it had when grabbed.
+    public void MoveWithHand(Vector3 position, Quaternion handRotation)
+    {
+        if (!held) return;
+        if (!heldRotationSet)
+        {
+            heldRotationOffset = Quaternion.Inverse(handRotation) * transform.rotation;
+            heldRotationSet = true;
+        }
+        transform.SetPositionAndRotation(position, handRotation * heldRotationOffset);
     }
 
     // The hand's speed is the throwing effort. With 'Same Throw Effort' on, the same
@@ -193,13 +239,38 @@ public class TestBall : MonoBehaviour
         Vector3 dir = handVelocity.sqrMagnitude > 1e-6f ? handVelocity.normalized : Vector3.zero;
         LastThrowSpeed = ballSpeed;
 
-        // Just let go without swinging: put the ball back instead of counting a roll.
-        if (ballSpeed < 0.3f) { ResetBall(); return; }
-
+        // The ball is now free. It only counts as a roll once it rolls far enough toward
+        // the pins (see CheckLooseBall); if you just drop it, pick it up again.
         launched = true;
+        committed = false;
         rb.isKinematic = false;
         rb.linearVelocity = dir * ballSpeed;
         rb.angularVelocity = Vector3.zero;
+    }
+
+    // Towards the pins, flat.
+    Vector3 LaneDirection
+    {
+        get
+        {
+            Vector3 d = rack != null ? rack.transform.position - startPos : Vector3.forward;
+            d.y = 0f;
+            return d.sqrMagnitude > 1e-4f ? d.normalized : Vector3.forward;
+        }
+    }
+
+    void CheckLooseBall()
+    {
+        if (!IsLoose) return;
+
+        float progress = Vector3.Dot(transform.position - startPos, LaneDirection);
+        if (progress >= commitDistance && rack != null) Commit();   // no rack yet (Arena): stays loose
+        else if (transform.position.y < startPos.y - fallResetDepth) ResetBall();   // fell off the edge
+    }
+
+    void Commit()
+    {
+        committed = true;
         rack.GetComponent<PinSettleDetector>().StartWatching();
     }
 
@@ -238,6 +309,7 @@ public class TestBall : MonoBehaviour
         }
         rb.isKinematic = true;
         launched = false;
+        committed = false;
         held = false;
         transform.rotation = startRot;
         PlaceAtStart();
@@ -274,6 +346,6 @@ public class TestBall : MonoBehaviour
             "Arrows Left/Right move    J / L angle    Arrows Up/Down speed    1/2/3 weight    Enter throw    R new game", style);
         if (VRHeadTracking.Rig != null)
             GUI.Label(new Rect(10, 60, 900, 30),
-                $"VR: grip near ball = grab (trigger = pull it to your hand), swing + let go = throw, A/X = weight, B/Y = new game    Last throw {LastThrowSpeed:0.0} m/s", style);
+                $"VR: grip near ball = grab (trigger = pull it to your hand), swing + let go = throw (dropped? grab it again), A/X = weight, B/Y = new game    Last throw {LastThrowSpeed:0.0} m/s", style);
     }
 }
